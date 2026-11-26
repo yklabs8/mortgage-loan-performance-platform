@@ -31,33 +31,37 @@ scripts/0_start_db.sh
 pw=$(.venv/bin/python python/password_store.py loan_dw)
 printf '%s\n%s\n' "$pw" "$pw" | scripts/1_create_db_user.sh loan_dw
 unset pw
-scripts/2_create_ods.sh > /dev/null
+scripts/2_create_ods.sh
 scripts/5_create_schema.sh
 
 step "2. load ${*} of $release and build the warehouse"
 for year in "$@"; do
   dir="../data/extracted/$release/sample_$year"
-  scripts/4_load_ods_ext.sh "$release" ods_orig "$dir/sample_orig_$year.txt" > /dev/null
-  scripts/4_load_ods_ext.sh "$release" ods_perf "$dir/sample_perf_$year.txt" > /dev/null
+  scripts/4_load_ods_ext.sh "$release" ods_orig "$dir/sample_orig_$year.txt"
+  scripts/4_load_ods_ext.sh "$release" ods_perf "$dir/sample_perf_$year.txt"
   step "   ODS loaded: $year"
 done
-scripts/run_sql.sh source/ods/gather_ods_stats.sql > /dev/null
-scripts/run_sql.sh checks/dq_ods.sql "release_id=$release" > /dev/null
+scripts/run_sql.sh source/ods/gather_ods_stats.sql
+scripts/run_sql.sh checks/dq_ods.sql "release_id=$release"
 run_id=$(.venv/bin/python python/etl_log.py start release "$release")
 batch_id=$(.venv/bin/python python/lineage_batch.py begin "$release" "$run_id")
 .venv/bin/python python/lineage_batch.py finish "$release" "$batch_id"
-scripts/2_load_dw_release.sh "$release" > /dev/null
+scripts/2_load_dw_release.sh "$release"
 .venv/bin/python python/etl_log.py end "$run_id" SUCCESS
 
 step "3. select and publish review candidates for $month"
-scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql > /dev/null
+scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
 .venv/bin/python python/candidate_import.py "$release" "$month"
 .venv/bin/python python/candidate_import.py --save-boundary logs/e2e_candidate_boundary.json
 .venv/bin/python python/candidate_import.py "$release" "$month"
 .venv/bin/python python/candidate_import.py --check-boundary logs/e2e_candidate_boundary.json
 
 step "4. review one case in the web application"
-scripts/11_set_demo_passwords.sh > /dev/null
+if [ "${LOAN_REUSE_DEMO_PASSWORDS:-0}" = "1" ]; then
+  ORACLE_USER=loan_oltp .venv/bin/python python/set_demo_passwords.py --reuse app/demo-users.local.txt
+else
+  scripts/11_set_demo_passwords.sh
+fi
 SERVER_PORT=8091 scripts/12_run_app.sh > logs/e2e_app.log 2>&1 &
 app_pid=$!
 trap 'pkill -P "$app_pid" 2>/dev/null || true; kill "$app_pid" 2>/dev/null || true' EXIT
@@ -69,8 +73,8 @@ done
 .venv/bin/python test/end_to_end_review.py http://localhost:8091 "$month"
 
 step "5. capture review changes and rebuild the monthly review report"
-scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql > /dev/null
-scripts/run_sql.sh source/dwd/run_cdc_review.sql > /dev/null
+scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
+scripts/run_sql.sh source/dwd/run_cdc_review.sql
 scripts/run_sql.sh checks/dq_review_cdc.sql
 scripts/run_sql.sh checks/e2e_review_report.sql
 

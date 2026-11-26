@@ -157,7 +157,11 @@ LOAN_RAW_MANIFEST=../data/my_manifest.csv scripts/run_end_to_end.sh R47 2009-06-
 tail -n 30 logs/e2e.log
 ```
 
-The run ends with “End-to-end test passed”. It takes about 20 minutes on a laptop. With the four years the warehouse account uses about 5,460 MiB (ODS 2,622, DWD 2,614, ADS 114, DIM 88, DWS 24, the rest under 3) and the review account about 4 MiB.
+The run ends with “End-to-end test passed”. It takes about 20 minutes on a laptop. With the four years the warehouse account uses about 5,470 MiB (ODS 2,619, DWD 2,623, ADS 114, DIM 88, DWS 24, the rest under 3) and the review account about 4.3 MiB.
+
+Before loading a fresh end-to-end database, bound its undo growth. In `FREEPDB1`, keep `UNDO_RETENTION` at its default and set every undo data file to `AUTOEXTEND ON NEXT 64M MAXSIZE 2G`. Record `DBA_DATA_FILES` and `DBA_SEGMENTS` before and after the run. Allocated data-file size and occupied segment space are different measurements; neither alone defines the edition's internal capacity calculation. If a transaction exhausts undo, investigate its transaction size and divide independent work into bounded batches while preserving validation and publication guarantees; do not raise this undo limit.
+
+When the local demo password file already exists, set `LOAN_REUSE_DEMO_PASSWORDS=1` for the end-to-end command. This restores the existing demo logins to the fresh database without rewriting the local password file.
 
 ## Dashboards
 

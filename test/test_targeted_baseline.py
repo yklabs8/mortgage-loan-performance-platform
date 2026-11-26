@@ -169,7 +169,9 @@ class TargetedBaselineTest(unittest.TestCase):
                     "where release_id = 'R45' and loan_identifier = :loan",
                     loan=loan,
                 )
-                with self.assertRaisesRegex(Exception, "Base release modification summary"):
+                with self.assertRaisesRegex(
+                    Exception, "Base release modification summary"
+                ):
                     cur.callproc("recompute_downstream_targeted", ["R45", "R46"])
             finally:
                 conn.rollback()

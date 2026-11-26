@@ -336,14 +336,20 @@ def main(release, orig_path, orig_header, perf_path, perf_header, census_dir):
             )
             if expected_rate is None:
                 if rate is not None:
-                    raise AssertionError(f"Cure rate must be NULL when its denominator is zero: {key} {rate}")
+                    raise AssertionError(
+                        f"Cure rate must be NULL when its denominator is zero: {key} {rate}"
+                    )
             elif rate is None or abs(float(rate) - expected_rate) > 1e-12:
-                raise AssertionError(f"Cure rate mismatch: {key} {expected_rate} {rate}")
+                raise AssertionError(
+                    f"Cure rate mismatch: {key} {expected_rate} {rate}"
+                )
     assert_cells("Raw-file base transitions", plain, db_plain)
     assert_cells("Raw-file segmented transitions", grouped, db_grouped)
     assert_cells("Raw-file final outcomes", endings, db_endings)
     assert_cells("Raw-file segmented cumulative curves", curve, db_curve)
-    assert_cells("Raw-file segmented modification outcomes", modifications, db_modifications)
+    assert_cells(
+        "Raw-file segmented modification outcomes", modifications, db_modifications
+    )
     assert_cells("Raw-file segmented cure and relapse", cures, db_cures)
     for kind in SEGMENT_FIELDS.keys() | {"REGION"}:
         count = sum(value for key, value in grouped.items() if key[4] == kind)
@@ -351,7 +357,9 @@ def main(release, orig_path, orig_header, perf_path, perf_header, census_dir):
             raise AssertionError(
                 f"{kind} segment total {count}, raw transition total {sum(plain.values())}"
             )
-    print(f"Each attribute total independently recomputed from raw files = {sum(plain.values())} transitions")
+    print(
+        f"Each attribute total independently recomputed from raw files = {sum(plain.values())} transitions"
+    )
 
 
 if __name__ == "__main__":

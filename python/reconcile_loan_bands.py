@@ -32,7 +32,7 @@ def ltv_band(value):
 
 
 def main():
-    
+
     assert [fico_band(n) for n in (None, 9999, 619, 620, 679, 680, 739, 740)] == [
         "UNKNOWN",
         "UNKNOWN",

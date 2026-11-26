@@ -2,8 +2,9 @@
 -- Purpose: reload one release's DIM, DWD, DWS, and ADS as a whole (Oracle partition exchange loading), in four stages:
 --          Stage 1, prepare: truncate the stage table; if the detail table has no partition for this release, split one out of the default partition.
 --                   Both steps are DDL and commit implicitly, but no data has changed yet
---          Stage 2, load: merge dimensions (loan, servicer), write new detail rows to the stage table and reconcile; one transaction, committed only if all succeed;
---                   on error everything is rolled back, the detail table is untouched, and the original error is raised
+--          Stage 2, load: merge dimensions and reconcile staged detail. A new release commits staging by source file to bound undo;
+--                   no detail partition is published until the entire release reconciles. On failure its stage is cleared; merged dimensions may remain for retry.
+--                   An existing release retains one transaction and rolls back dimension changes on failure, leaving published detail untouched.
 --          Stage 3, exchange: swap the stage table with this release's partition. Only the data dictionary changes, no data moves, so it is instant:
 --                   new rows become the live partition and old rows move to the stage table. No need to delete old detail rows
 --          Stage 4, aggregate: recompute the DWS and ADS layers in one transaction; on failure -20011 is raised, the detail is already new, rerun this procedure.
@@ -22,6 +23,10 @@ create or replace procedure load_dw_release(
 ) is
    l_partition varchar2(128);
    l_exists pls_integer;
+   l_published_rows number;
+   l_stage_rows number;
+   l_source_rows number;
+   l_quarantined_rows number;
 begin
    -- Stage 1: prepare. Partition name P_ + release_id, for example P_R47; release_id may contain only letters, digits, and underscores
    if not regexp_like(in_release_id, '^[A-Za-z0-9_]+$') then
@@ -42,16 +47,58 @@ begin
          || ') into (partition ' || l_partition || ', partition p_default)';
    end if;
 
-   -- Stage 2: load, committed only if everything succeeds
+   select count(*) into l_published_rows
+   from dwd_loan_monthly_perf
+   where release_id = in_release_id;
+
+   -- Stage 2: bound undo for first publication; preserve the transaction of an existing release.
    begin
       load_dim_loan(in_release_id);
       -- Detail rows look up the servicer key, so the servicer dimension must be loaded before the detail
       load_dim_servicer(in_release_id);
-      load_dwd_loan_monthly_perf(in_release_id);
+      if l_published_rows = 0 then
+         for r in (
+            select source_file from ods_perf
+            where release_id = in_release_id
+            union
+            select source_file
+            from ods_perf_pre202607
+            where release_id = in_release_id
+         ) loop
+            load_dwd_loan_monthly_perf(in_release_id, r.source_file);
+            commit;
+         end loop;
+         select count(*) into l_stage_rows
+         from dwd_loan_monthly_perf_stage
+         where release_id = in_release_id;
+         select sum(source_rows) into l_source_rows from (
+            select count(*) as source_rows
+            from ods_perf
+            where release_id = in_release_id
+            union all
+            select count(*) as source_rows
+            from ods_perf_pre202607
+            where release_id = in_release_id
+         ) source_totals;
+         select count(*) into l_quarantined_rows
+         from dq_ods_quarantine_keys
+         where release_id = in_release_id;
+         if l_stage_rows = 0
+         or l_stage_rows + l_quarantined_rows != l_source_rows then
+            raise_application_error(
+               -20001, 'Staged release does not reconcile with ODS'
+            );
+         end if;
+      else
+         load_dwd_loan_monthly_perf(in_release_id);
+      end if;
       commit;
       exception
          when others then
             rollback;
+            if l_published_rows = 0 then
+               execute immediate 'truncate table dwd_loan_monthly_perf_stage';
+            end if;
             raise;
    end;
 
@@ -61,7 +108,6 @@ begin
       || ' with table dwd_loan_monthly_perf_stage'
       || ' including indexes without validation';
 
-   
    begin
       if in_base_release_id is null then
          load_dws_perf_loan_td(in_release_id);
@@ -115,23 +161,26 @@ begin
             rollback;
             raise_application_error(
                -20011
-               , in_release_id || ' detail has been exchanged, but summary/analysis recomputation failed; '
+               , in_release_id
+               || ' detail has been exchanged, '
+               || 'but summary/analysis recomputation failed; '
                || 'investigate and rerun load_dw_release'
                , true
             );
    end;
    execute immediate 'truncate table dwd_loan_monthly_perf_stage';
 
-   
    begin
       gather_dw_stats;
       exception
          when others then
             raise_application_error(
                -20010
-               , in_release_id || ' data was loaded and committed; optimizer statistics collection failed; '
+               , in_release_id
+               || ' data was loaded and committed; '
+               || 'optimizer statistics collection failed; '
                || 'recovery: run exec gather_dw_stats separately'
-               , true  
+               , true
             );
    end;
 end load_dw_release;

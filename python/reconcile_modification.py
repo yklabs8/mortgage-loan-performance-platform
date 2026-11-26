@@ -5,13 +5,13 @@ Definitions: docs/metric_definitions.md section 6. No dimension lookup. New layo
 Every loan must match dws_mod_loan_td; mismatches fail with examples.
 """
 
-import csv  
-import sys  
-from collections import defaultdict  
+import csv
+import sys
+from collections import defaultdict
 
-from db import connect  
+from db import connect
 
-EXIT = {  
+EXIT = {
     "01": "PREPAID",
     "02": "LIQUIDATED",
     "03": "LIQUIDATED",
@@ -22,41 +22,41 @@ EXIT = {
 }
 
 
-def months(yyyymm):  
+def months(yyyymm):
     return int(yyyymm[:4]) * 12 + int(yyyymm[4:6])
 
 
-def is_dlq60(status):  
+def is_dlq60(status):
     return status == "RA" or (status.isdigit() and int(status) >= 2)
 
 
-def state(status, zbc):  
-    if zbc:  
+def state(status, zbc):
+    if zbc:
         return EXIT[zbc]
-    if status == "RA":  
+    if status == "RA":
         return "REO"
-    if not status.isdigit():  
+    if not status.isdigit():
         return "UNK"
     return ["C", "30", "60", "90"][int(status)] if int(status) < 4 else "120+"
 
 
-def summarize(recs):  
-    mods = [p for p, _, _, flag in recs if flag == "Y"]  
+def summarize(recs):
+    mods = [p for p, _, _, flag in recs if flag == "Y"]
     if not mods:
         return None
-    first = min(mods)  
+    first = min(mods)
     by_after = {months(p) - months(first): (s, z) for p, s, z, _ in recs}
     before = [is_dlq60(s) for k, (s, _) in by_after.items() if -12 <= k <= -1]
     redefault = [k for k, (s, _) in by_after.items() if 1 <= k <= 12 and is_dlq60(s)]
-    last_k = max(by_after)  
-    if 12 in by_after:  
+    last_k = max(by_after)
+    if 12 in by_after:
         s12 = state(*by_after[12])
-    elif by_after[last_k][1] and last_k < 12:  
+    elif by_after[last_k][1] and last_k < 12:
         s12 = state(*by_after[last_k])
-    else:  
+    else:
         s12 = None
     redefault_period = None
-    if redefault:  
+    if redefault:
         m = months(first) + min(redefault) - 1
         redefault_period = f"{m // 12}{m % 12 + 1:02d}"
     return (
@@ -69,7 +69,7 @@ def summarize(recs):
 
 
 def main(release_id, perf, perf_hdr):
-    with open(perf_hdr, encoding="utf-8") as f:  
+    with open(perf_hdr, encoding="utf-8") as f:
         header = f.readline().rstrip("\r\n").split("|")
     cols = [
         header.index(c)
@@ -81,33 +81,35 @@ def main(release_id, perf, perf_hdr):
             "MODIFICATION FLAG",
         )
     ]
-    rows = defaultdict(list)  
+    rows = defaultdict(list)
     with open(perf, encoding="utf-8", newline="") as f:
         for line_no, r in enumerate(
             csv.reader(f, delimiter="|", quoting=csv.QUOTE_NONE), start=1
         ):
             if len(r) != len(header):
-                raise ValueError(f"Line {line_no} has {len(r)} columns; header requires {len(header)} columns")
+                raise ValueError(
+                    f"Line {line_no} has {len(r)} columns; header requires {len(header)} columns"
+                )
             loan, period, status, zbc, flag = (r[i] for i in cols)
             rows[loan].append((period, status, zbc, flag))
     if not rows:
         raise ValueError(f"{perf} is empty")
-    expected = {}  
+    expected = {}
     for loan, recs in rows.items():
         result = summarize(recs)
         if result:
             expected[loan] = result
-    with connect() as conn, conn.cursor() as cur:  
+    with connect() as conn, conn.cursor() as cur:
         cur.execute(
             "select loan_identifier, to_char(first_mod_period, 'YYYYMM'), mod_count,"
             " is_dlq60_before_mod, to_char(first_redefault_period, 'YYYYMM'),"
             " state_12m from dws_mod_loan_td where release_id = :r",
             r=release_id,
         )
-        
+
         db = {r[0]: tuple(r[1:]) for r in cur if r[0] in rows}
     bad = [(k, expected.get(k), db.get(k)) for k in expected.keys() | db.keys()]
-    bad = [b for b in bad if b[1] != b[2]]  
+    bad = [b for b in bad if b[1] != b[2]]
     if bad:
         for k, e, d in sorted(bad)[:5]:
             print(f"Mismatch {k}: Python {e}, database {d}", file=sys.stderr)
@@ -115,7 +117,7 @@ def main(release_id, perf, perf_hdr):
     print(f"{release_id} {perf}: {len(expected)} modified loans all match")
 
 
-if __name__ == "__main__":  
-    if len(sys.argv) != 4:  
-        sys.exit(__doc__)  
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
     main(*sys.argv[1:])

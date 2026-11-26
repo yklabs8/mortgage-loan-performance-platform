@@ -31,7 +31,9 @@ def require_test(connection):
         cursor.execute("select environment_name from loan_dw.database_environment")
         row = cursor.fetchone()
         if row != ("TEST",):
-            raise RuntimeError("Write tests are allowed only on the TEST database; nothing was written")
+            raise RuntimeError(
+                "Write tests are allowed only on the TEST database; nothing was written"
+            )
         # The marker table has a single-row constraint; a same-named table without it is still not trusted.
         if hasattr(cursor, "fetchall") and cursor.fetchall():
             raise RuntimeError("The TEST environment marker must have exactly one row")

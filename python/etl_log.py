@@ -12,7 +12,9 @@ Requires: python/db.py; source/ops/etl_run_tables.sql has run. Called by: pipeli
 """
 
 import sys  # read command-line arguments
-from collections import deque  # keep only the end of the log, so a large log never fills memory
+from collections import (
+    deque,  # keep only the end of the log, so a large log never fills memory
+)
 
 from db import connect  # database connection
 

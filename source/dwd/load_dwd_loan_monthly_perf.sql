@@ -2,6 +2,7 @@
 -- Require a fresh successful ODS gate. Quarantined rows remain in ODS and are excluded here. Normalize earlier-layout dates, delinquency codes, cash-flow signs and servicer names using Disclosure Changes v1.2. Reconcile inserted plus quarantined rows against source counts.
 create or replace procedure load_dwd_loan_monthly_perf(
    in_release_id in varchar2
+   , in_source_file in varchar2 default null
 ) is
    l_ods_rows pls_integer;
    l_ods_new pls_integer;
@@ -16,18 +17,22 @@ begin
    from dq_ods_ready_run
    where release_id = in_release_id;
    if l_dq_run_id is null then
-      raise_application_error(-20001, 'No successful dq_ods run: ' || in_release_id);
+      raise_application_error(
+         -20001, 'No successful dq_ods run: ' || in_release_id
+      );
    end if;
    select count(*)
    into l_bad_net_sales
    from ods_perf_pre202607
    where
       release_id = in_release_id
+      and (in_source_file is null or source_file = in_source_file)
       and regexp_like(net_sales_proceeds, '^-?[0-9]*\.[0-9]{3,}$');
    if l_bad_net_sales > 0 then
       raise_application_error(
          -20001
-         , 'Old-layout net sales proceeds exceed two decimal places: ' || in_release_id
+         , 'Old-layout net sales proceeds exceed two decimal places: '
+         || in_release_id
          || ', count ' || l_bad_net_sales || ' rows'
       );
    end if;
@@ -152,6 +157,7 @@ begin
    from ods_perf
    where
       release_id = in_release_id
+      and (in_source_file is null or source_file = in_source_file)
       and not exists (
          select 1 from dq_ods_quarantine_keys q
          where
@@ -214,6 +220,7 @@ begin
             else servicer_name
          end as servicer_name
          , release_id
+         , in_source_file as selected_source_file
       from ods_orig_pre202607
       where release_id = in_release_id
    )
@@ -319,7 +326,8 @@ begin
          o.release_id = g.release_id
          and o.loan_sequence_number = g.loan_sequence_number
    where
-      not exists (
+      (g.selected_source_file is null or o.source_file = g.selected_source_file)
+      and not exists (
          select 1 from dq_ods_quarantine_keys q
          where
             q.release_id = o.release_id
@@ -330,24 +338,31 @@ begin
       );
    l_inserted := l_inserted + sql%rowcount;
 
-
    select count(*)
    into l_ods_new
    from ods_perf
-   where release_id = in_release_id;
+   where
+      release_id = in_release_id
+      and (in_source_file is null or source_file = in_source_file);
    select count(*)
    into l_ods_old
    from ods_perf_pre202607
-   where release_id = in_release_id;
+   where
+      release_id = in_release_id
+      and (in_source_file is null or source_file = in_source_file);
    select count(*)
    into l_quarantined
    from dq_ods_quarantine_keys
-   where release_id = in_release_id;
+   where
+      release_id = in_release_id
+      and (in_source_file is null or source_file = in_source_file);
    l_ods_rows := l_ods_new + l_ods_old;
-   if l_inserted = 0 or l_inserted + l_quarantined != l_ods_rows then
+   if (in_source_file is null and l_inserted = 0)
+   or l_inserted + l_quarantined != l_ods_rows then
       raise_application_error(
          -20001
-         , 'dwd_loan_monthly_perf_stage row count mismatch: inserted ' || l_inserted
+         , 'dwd_loan_monthly_perf_stage row count mismatch: inserted '
+         || l_inserted
          || ', quarantined ' || l_quarantined || ', ODS ' || l_ods_rows
       );
    end if;

@@ -12,7 +12,9 @@ from database_target import require_test, settings
 from password_store import lookup
 
 
-def password(user):  # get the database password; it stays in memory and is never printed
+def password(
+    user,
+):  # get the database password; it stays in memory and is never printed
     return lookup(user)
 
 
