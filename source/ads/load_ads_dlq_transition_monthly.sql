@@ -1,8 +1,7 @@
 -- load_ads_dlq_transition_monthly.sql
--- Count only observations exactly one calendar month apart. Exit states override delinquency states. For targeted runs, copy the baseline then add new contributions and subtract old contributions for affected loans. Validate nonnegative counts and the adjacent-month total.
+-- Count only observations exactly one calendar month apart. Exit states override delinquency states. Validate nonnegative counts and the adjacent-month total.
 create or replace procedure load_ads_dlq_transition_monthly(
    in_release_id in varchar2
-   , in_base_release_id in varchar2 default null
 ) is
    l_release_rows pls_integer;
    l_negative pls_integer;
@@ -12,57 +11,11 @@ begin
    delete from ads_dlq_transition_monthly
    where release_id = in_release_id;
 
-   if in_base_release_id is not null then
-      insert into ads_dlq_transition_monthly (
-         origination_year
-         , monthly_reporting_period
-         , from_state
-         , from_state_order
-         , to_state
-         , to_state_order
-         , loan_count
-         , release_id
-      )
-      select
-         origination_year
-         , monthly_reporting_period
-         , from_state
-         , from_state_order
-         , to_state
-         , to_state_order
-         , loan_count
-         , in_release_id as release_id
-      from ads_dlq_transition_monthly
-      where release_id = in_base_release_id;
-   end if;
-
    merge into ads_dlq_transition_monthly t
    using (
       with
 
-      scope_listed as (
-         select
-            release_id
-            , loan_identifier
-            , 1 as sign_value
-         from dw_recompute_loan
-         where
-            release_id = in_release_id
-            and change_kind != 'REMOVED'
-            and in_base_release_id is not null
-         union all
-         select
-            base_release_id as release_id
-            , loan_identifier
-            , -1 as sign_value
-         from dw_recompute_loan
-         where
-            release_id = in_release_id
-            and change_kind != 'NEW'
-            and in_base_release_id is not null
-      )
-
-      , dwd as (
+      dwd as (
          select
             loan_identifier
             , monthly_reporting_period
@@ -72,22 +25,8 @@ begin
             , release_id
             , 1 as sign_value
          from dwd_loan_monthly_perf
-         where release_id = in_release_id and in_base_release_id is null
-         union all
-         select
-            w.loan_identifier
-            , w.monthly_reporting_period
-            , w.current_loan_delinquency_status
-            , w.zero_balance_code
-            , w.data_source
-            , w.release_id
-            , sc.sign_value
-         from dwd_loan_monthly_perf w
-         inner join scope_listed sc
-            on
-               w.release_id = sc.release_id
-               and w.loan_identifier = sc.loan_identifier
-         where w.release_id in (in_release_id, in_base_release_id)  -- noqa: RF02,RF03
+         where release_id = in_release_id
+
       )
 
       , dim as (
@@ -96,7 +35,7 @@ begin
             , loan_identifier
             , origination_year
          from dim_loan
-         where release_id in (in_release_id, in_base_release_id)
+         where release_id = in_release_id
       )
 
       , states as (

@@ -15,11 +15,4 @@ create table ods_perf_stage for exchange with table ods_perf;
 alter table ods_perf_stage add constraint ods_perf_stage_pk
    primary key (release_id, loan_identifier, monthly_reporting_period);
 
-create table ods_orig_pre202607_stage for exchange with table ods_orig_pre202607;
-alter table ods_orig_pre202607_stage add constraint ods_orig_pre202607_stage_pk
-   primary key (release_id, loan_sequence_number);
-
-create table ods_perf_pre202607_stage for exchange with table ods_perf_pre202607;
-alter table ods_perf_pre202607_stage add constraint ods_perf_pre202607_stage_pk
-   primary key (release_id, loan_sequence_number, monthly_reporting_period);
 -- noqa: enable=all

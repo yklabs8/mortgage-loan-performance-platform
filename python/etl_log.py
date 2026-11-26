@@ -6,7 +6,7 @@ Usage (arguments in order):
   python python/etl_log.py step-end <run ID> <step no> <SUCCESS|FAILED|SKIPPED> <exit code>
   python python/etl_log.py end <run ID> <SUCCESS|FAILED>
   python python/etl_log.py resume-point <pipeline> <args...>          if the previous run with the same arguments failed, print the failed step name
-Step names look like R45:load_ods (release:step). On success a row count is queried per step (see ROW_SQL); on failure the last 20 log lines are stored.
+Step names look like R47:load_ods (release:step). On success a row count is queried per step (see ROW_SQL); on failure the last 20 log lines are stored.
 Each step's result is committed at once, so if a pipeline fails midway the earlier step records remain.
 Requires: python/db.py; source/ops/etl_run_tables.sql has run. Called by: pipeline scripts and the steps in docs/setup.md.
 """
@@ -28,8 +28,6 @@ ROW_SQL = {
         select sum(n) from (
            select count(*) as n from ods_orig where release_id = :r
            union all select count(*) from ods_perf where release_id = :r
-           union all select count(*) from ods_orig_pre202607 where release_id = :r
-           union all select count(*) from ods_perf_pre202607 where release_id = :r
         )""",
     # Warehouse: monthly detail rows of this release (partitioned by release, reads one partition)
     "load_dw": "select count(*) from dwd_loan_monthly_perf where release_id = :r",

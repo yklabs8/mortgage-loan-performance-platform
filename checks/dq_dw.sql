@@ -61,21 +61,7 @@ this_run as (
       ) then to_number(current_actual_upb) end) as upb_sum
    from ods_perf
    where release_id = '&release_id'
-   union all
-   select
-      count(*) as row_count_
-      , sum(case when not exists (
-         select 1 from dq_ods_quarantine_keys q
-         where q.release_id = ods_perf_pre202607.release_id
-            and q.source_table = 'ODS_PERF_PRE202607'
-            and q.source_file = ods_perf_pre202607.source_file
-            and q.loan_identifier = ods_perf_pre202607.loan_sequence_number
-            and q.raw_period = ods_perf_pre202607.monthly_reporting_period
-      ) then to_number(current_actual_upb) end) as upb_sum
-   from ods_perf_pre202607
-   where release_id = '&release_id'
-
-)
+   )
 
 , quarantine_total as (
    select count(*) as row_count_

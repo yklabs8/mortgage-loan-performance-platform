@@ -241,8 +241,6 @@ class ExternalLayoutTest(unittest.TestCase):
         tables = (
             "ods_orig",
             "ods_perf",
-            "ods_orig_pre202607",
-            "ods_perf_pre202607",
         )
         container = settings()[1]
         for table in tables:

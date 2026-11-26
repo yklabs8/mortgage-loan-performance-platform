@@ -26,8 +26,7 @@ create or replace procedure ods_exchange_file(
 begin
    l_table := lower(in_table);
    if l_table not in (
-      'ods_orig', 'ods_perf', 'ods_orig_pre202607'
-      , 'ods_perf_pre202607', 'ods_zz_exchange'
+      'ods_orig', 'ods_perf', 'ods_zz_exchange'
    ) then
       raise_application_error(-20062, 'Unsupported ODS table: ' || in_table);
    end if;

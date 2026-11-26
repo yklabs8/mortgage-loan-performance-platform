@@ -86,7 +86,7 @@ create table dim_loan (
 
 -- noqa: disable=LT05
 -- noqa: disable=LT05
-comment on table dim_loan is 'DIM: one loan per release. Surrogate primary key loan_key; unique release_id plus loan_identifier. Origination attributes are converted from ods_orig or ods_orig_pre202607; source codes and special unavailable values are retained. Release differences represent source corrections rather than SCD Type 2 business changes.';
+comment on table dim_loan is 'DIM: one loan per release. Surrogate primary key loan_key; unique release_id plus loan_identifier. Origination attributes are converted from ods_orig; source codes and special unavailable values are retained. Release differences represent source corrections rather than SCD Type 2 business changes.';
 comment on column dim_loan.classic_fico is 'Classic FICO® | Source: ods_orig.classic_fico (File Layout July 2026 column 1, Numeric) | Convert text to NUMBER(4) using the official precision; DQ017 checks the digits before conversion and rejects the batch if a value does not fit, so nothing is rounded silently';
 comment on column dim_loan.fico_band is 'Credit-score band, internal analysis definition (not an official rule); 9999 and NULL become UNKNOWN. Computed from classic_fico.';
 comment on column dim_loan.first_payment_date is 'First Payment Date | Source: ods_orig.first_payment_date (File Layout July 2026 column 2, Date) | Convert YYYYMM to the first day of that month';

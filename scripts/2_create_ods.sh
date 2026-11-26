@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts/3_create_ext_dir.sh
-for table in ods_orig ods_perf ods_orig_pre202607 ods_perf_pre202607; do
+for table in ods_orig ods_perf; do
   scripts/run_sql.sh "source/ods/$table.sql"
 done
 for file in source/ods/ods_exchange_stages.sql source/ods/ods_load_event.sql \

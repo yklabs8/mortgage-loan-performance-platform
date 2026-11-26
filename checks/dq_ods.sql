@@ -25,11 +25,7 @@ this_run as (
    select loan_identifier
    from ods_orig
    where release_id = '&release_id'
-   union all
-   select loan_sequence_number as loan_identifier
-   from ods_orig_pre202607
-   where release_id = '&release_id'
-)
+   )
 
 , perf as (
    select
@@ -40,16 +36,7 @@ this_run as (
       , zero_balance_effective_date
    from ods_perf
    where release_id = '&release_id'
-   union all
-   select
-      'FRE' as data_source
-      , loan_sequence_number as loan_identifier
-      , monthly_reporting_period
-      , zero_balance_code
-      , zero_balance_effective_date
-   from ods_perf_pre202607
-   where release_id = '&release_id'
-)
+   )
 
 , perf_seq as (
    select
@@ -202,10 +189,7 @@ with
 orig as (
    select 'ODS_ORIG' as source_table, source_file, loan_identifier
    from ods_orig where release_id = '&release_id'
-   union all
-   select 'ODS_ORIG_PRE202607', source_file, loan_sequence_number
-   from ods_orig_pre202607 where release_id = '&release_id'
-)
+   )
 , perf as (
    select 'ODS_PERF' as source_table, source_file, loan_identifier
       , monthly_reporting_period as raw_period
@@ -213,12 +197,7 @@ orig as (
       , zero_balance_code, zero_balance_effective_date
       , 'FRE' as data_source
    from ods_perf where release_id = '&release_id'
-   union all
-   select 'ODS_PERF_PRE202607', source_file, loan_sequence_number
-      , monthly_reporting_period, monthly_reporting_period
-      , zero_balance_code, zero_balance_effective_date, 'FRE'
-   from ods_perf_pre202607 where release_id = '&release_id'
-)
+   )
 , numbered_orig as (
    select o.*
       , row_number() over (partition by loan_identifier order by source_file) as rn
@@ -351,27 +330,6 @@ cells as (
    )
    union all
    select
-      'ODS_ORIG_PRE202607', source_file, loan_sequence_number
-      , cast(null as varchar2(20)), column_name, raw_value
-   from (select * from ods_orig_pre202607 where release_id = '&release_id')
-   unpivot (
-      raw_value for column_name in (
-         credit_score as 'credit_score'
-         , mortgage_insurance_percentage_mi as 'mortgage_insurance_percentage_mi'
-         , number_of_units as 'number_of_units'
-         , original_combined_loan_to_value_cltv
-         as 'original_combined_loan_to_value_cltv'
-         , original_debt_to_income_dti_ratio
-         as 'original_debt_to_income_dti_ratio'
-         , original_upb as 'original_upb'
-         , original_loan_to_value_ltv as 'original_loan_to_value_ltv'
-         , original_interest_rate as 'original_interest_rate'
-         , original_loan_term as 'original_loan_term'
-         , number_of_borrowers as 'number_of_borrowers'
-      )
-   )
-   union all
-   select
       'ODS_PERF', source_file, loan_identifier
       , monthly_reporting_period, column_name, raw_value
    from (select * from ods_perf where release_id = '&release_id')
@@ -402,37 +360,7 @@ cells as (
          , bankruptcy_cramdown_costs as 'bankruptcy_cramdown_costs'
       )
    )
-   union all
-   select
-      'ODS_PERF_PRE202607', source_file, loan_sequence_number
-      , monthly_reporting_period, column_name, raw_value
-   from (select * from ods_perf_pre202607 where release_id = '&release_id')
-   unpivot (
-      raw_value for column_name in (
-         current_actual_upb as 'current_actual_upb'
-         , loan_age as 'loan_age'
-         , remaining_months_to_legal_maturity
-         as 'remaining_months_to_legal_maturity'
-         , current_interest_rate as 'current_interest_rate'
-         , current_deferred_upb as 'current_deferred_upb'
-         , mi_recoveries as 'mi_recoveries'
-         , non_mi_recoveries as 'non_mi_recoveries'
-         , expenses as 'expenses'
-         , legal_costs as 'legal_costs'
-         , maintenance_and_preservation_costs
-         as 'maintenance_and_preservation_costs'
-         , taxes_and_insurance as 'taxes_and_insurance'
-         , miscellaneous_expenses as 'miscellaneous_expenses'
-         , actual_loss_calculation as 'actual_loss_calculation'
-         , modification_cost as 'modification_cost'
-         , estimated_loan_to_value_eltv as 'estimated_loan_to_value_eltv'
-         , zero_balance_removal_upb as 'zero_balance_removal_upb'
-         , delinquent_accrued_interest as 'delinquent_accrued_interest'
-         , current_month_modification_cost as 'current_month_modification_cost'
-         , interest_bearing_upb as 'interest_bearing_upb'
-      )
    )
-)
 
 -- Allowed integer and decimal digits per column; columns not listed are 12,2 amounts
 -- (Numeric - 12,2 = 10 integer digits + 2 decimals)

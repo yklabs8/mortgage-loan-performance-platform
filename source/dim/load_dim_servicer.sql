@@ -31,15 +31,7 @@ begin
          select servicer_name
          from ods_perf
          where release_id = in_release_id
-         union
-         select
-            case
-               when upper(servicer_name) = 'OTHER SERVICERS' then 'OTHER'
-               else servicer_name
-            end as servicer_name
-         from ods_orig_pre202607
-         where release_id = in_release_id
-      )
+         )
 
       , std as (
          select

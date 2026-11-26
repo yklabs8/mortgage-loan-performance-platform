@@ -16,7 +16,7 @@ Uses marked *(later milestone)* belong to analyses that are not part of this ver
 
 These fields have the same position in both layouts; only some names changed.
 
-| Pos. | Official name (current / earlier) | ODS column (`ods_orig` / `ods_orig_pre202607`) | Type, length → warehouse | Meaning | Values | Page (UG / earlier UG) | Used for |
+| Pos. | Official name (current / earlier) | ODS column (`ods_orig`) | Type, length → warehouse | Meaning | Values | Page (UG / earlier UG) | Used for |
 |---|---|---|---|---|---|---|---|
 | 1 | Classic FICO® / Credit Score | `classic_fico` / `credit_score` | Numeric 4 → number(4) | Borrower credit score at origination | 300–850; `9999` = Not Available (also used for values < 300 or > 850) | p.4 / p.5; rename in DC p.2 | Credit-score segments *(later milestone)* |
 | 2 | First Payment Date | `first_payment_date` | Date 6 (YYYYMM) → date | Month of the first scheduled payment | YYYYMM | p.4 / p.5 | Months on book; denominator of the cumulative 60+ curve |
@@ -31,7 +31,7 @@ These fields have the same position in both layouts; only some names changed.
 
 These fields also have the same position in both layouts.
 
-| Pos. | Official name (current / earlier) | ODS column (`ods_perf` / `ods_perf_pre202607`) | Type, length → warehouse | Meaning | Values | Page (UG / earlier UG) | Used for |
+| Pos. | Official name (current / earlier) | ODS column (`ods_perf`) | Type, length → warehouse | Meaning | Values | Page (UG / earlier UG) | Used for |
 |---|---|---|---|---|---|---|---|
 | 1 | Loan Identifier / Loan Sequence Number | `loan_identifier` / `loan_sequence_number` | Alpha Numeric 12 → varchar2(12) | Same loan ID, links monthly rows to origination data | As above | p.10 / p.10; rename in DC p.4 | Business key of the monthly fact table |
 | 2 | Period / Monthly Reporting Period | `monthly_reporting_period` (both layouts) | Date 6 (YYYYMM) → date | Month the row describes | YYYYMM | p.10 / p.10; rename in DC p.4 | Business key; months on book; join to the date dimension |

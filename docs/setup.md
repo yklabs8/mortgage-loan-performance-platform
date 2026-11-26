@@ -68,7 +68,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
    .venv/bin/python python/profile_sample.py "$EXTRACT_DIR/sample_orig_$YEAR.txt" /path/to/origination_data_file_header.txt "$EXTRACT_DIR/sample_perf_$YEAR.txt" /path/to/performance_data_file_header.txt
    ```
 
-7. Load both files of every year through Oracle external tables, then gather optimizer statistics. Step 3's `scripts/2_create_ods.sh` creates `/opt/oracle/ext_data`, grants the ODS directory, and deploys the external tables and loader. For the earlier layout, use `ods_orig_pre202607`, `ods_perf_pre202607`, and `sample_svcg_YYYY.txt`. The `RELEASE` label must match the extracted archive. A successful rerun replaces only that release and filename's partition.
+7. Load both files of every year through Oracle external tables, then gather optimizer statistics. Step 3's `scripts/2_create_ods.sh` creates `/opt/oracle/ext_data`, grants the ODS directory, and deploys the external tables and loader. The `RELEASE` label must match the extracted archive. A successful rerun replaces only that release and filename's partition.
 
    ```bash
    for YEAR in $YEARS; do
@@ -79,7 +79,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
    scripts/run_sql.sh source/ods/gather_ods_stats.sql
    ```
 
-   The shell script copies each file into the Oracle container and removes that copy on exit. Oracle validates the file's column and row counts, loads the exchange stage, and compares its fingerprint before and after partition exchange. The old-layout external tables are deployed from the same `source/ods/ext_ods_tables.sql` file.
+   The shell script copies each file into the Oracle container and removes that copy on exit. Oracle validates the file's column and row counts, loads the exchange stage, and compares its fingerprint before and after partition exchange.
 
 8. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture, and lineage. Save the three account passwords first. The script deploys each file as its owner in dependency order, marks this database as a TEST environment (the write tests refuse to run anywhere else, so use a development database), grows the USERS tablespace file to 8 GB if smaller (the four sample years fill about half of it), creates the least-privilege web account `loan_app`, and finishes with a SQL test that logs in as that account. Run it once on a new database.
 
@@ -105,21 +105,6 @@ Run these commands from the repository root in a bash shell. You need Docker and
    `finish` checks every file this release has in ODS against its archive in the manifest (ZIP size and SHA-256, the member inside the ZIP, the extracted text, and a row-by-row fingerprint of ODS) and only then marks the batch verified. Use the release label `R45` or `R46` for the earlier layout and `R47` for the July 2026 layout. The warehouse loader refuses to publish if ODS has a load newer than the latest verified batch. Each DWS and ADS publication is recorded in `dw_calculation` with its row count, result digest, source batch, parent calculation, and run.
 
    The warehouse loader validates and exchanges the release fact partition before recomputing summaries. If summary processing fails after exchange, the detail is already new: investigate and rerun.
-
-   For a newer-layout sample, independently reconcile every result with the same raw files and matching official headers. The scripts take one year's files, so load that year alone into a release label of its own (for example `R47Y2010`) to reconcile it. The segmented check also needs the two official Census reference files named in `source/dim/load_dim_geography.sql`; put them in `CENSUS_DIR`.
-
-   ```bash
-   ORIG_HEADER=/path/to/origination_data_file_header.txt
-   PERF_HEADER=/path/to/performance_data_file_header.txt
-   CENSUS_DIR=/path/to/census_reference_files
-   .venv/bin/python python/reconcile_dlq60_curve.py "$RELEASE" "$EXTRACT_DIR/sample_orig_$YEAR.txt" "$ORIG_HEADER" "$EXTRACT_DIR/sample_perf_$YEAR.txt" "$PERF_HEADER"
-   .venv/bin/python python/reconcile_transition.py "$RELEASE" "$EXTRACT_DIR/sample_perf_$YEAR.txt" "$PERF_HEADER"
-   .venv/bin/python python/reconcile_modification.py "$RELEASE" "$EXTRACT_DIR/sample_perf_$YEAR.txt" "$PERF_HEADER"
-   .venv/bin/python python/reconcile_segment.py "$RELEASE" "$EXTRACT_DIR/sample_orig_$YEAR.txt" "$ORIG_HEADER" "$EXTRACT_DIR/sample_perf_$YEAR.txt" "$PERF_HEADER" "$CENSUS_DIR"
-   ```
-
-
-   For release comparison, fully load both releases first, then run `scripts/run_sql.sh source/ads/run_compare_releases.sql old_release=OLD new_release=NEW`. To load a corrected release using a baseline, run `scripts/2_load_dw_release.sh NEW OLD`. Unchanged loan summaries are copied; affected loans are recomputed. Without a baseline the loader recomputes everything. `python/reconcile_loan_bands.py` is an additional check expecting all three releases R45, R46, and R47.
 
 10. Select review candidates and publish them to the review database. The PL/SQL procedure `candidate_publish.stage_month` applies the review rule in effect for the reporting month to the release: a loan becomes a candidate when it is 60+ days delinquent this month and was not last month. It stages each candidate with its origination fields and up to 13 months of history, and a SHA-256 digest of that evidence. The importer then rechecks every staged row on its own (business keys, rule, months, digests) and merges the candidates and evidence in one transaction. The delivery ID is derived from the staged content, so running the same month again changes nothing. Choose a reporting month represented in the fact table.
 

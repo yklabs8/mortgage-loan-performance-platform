@@ -1,11 +1,10 @@
 -- load_dim_loan.sql
--- MERGE preserves existing surrogate keys. Assign durable keys once per agency and loan ID. New and earlier layouts are normalized using official Disclosure Changes v1.2; source special values remain explicit. Reject mismatched source, merged and dimension counts.
+-- MERGE preserves existing surrogate keys. Assign durable keys once per agency and loan ID. source special values remain explicit. Reject mismatched source, merged and dimension counts.
 create or replace procedure load_dim_loan(
    in_release_id in varchar2
 ) is
    l_ods_rows pls_integer;
    l_ods_new pls_integer;
-   l_ods_old pls_integer;
    l_merged pls_integer;
    l_dim_rows pls_integer;
 begin
@@ -16,13 +15,7 @@ begin
          , loan_identifier
       from ods_orig
       where release_id = in_release_id
-      union
-      select
-         'FRE' as data_source
-         , loan_sequence_number as loan_identifier
-      from ods_orig_pre202607
-      where release_id = in_release_id
-   ) s
+      ) s
       on (
          t.data_source = s.data_source
          and t.loan_identifier = s.loan_identifier
@@ -89,71 +82,7 @@ begin
          ) as loan_durable_key
       from ods_orig
       where release_id = in_release_id
-      union all
-      select
-         to_number(credit_score) as classic_fico
-         , to_date(first_payment_date, 'YYYYMM') as first_payment_date
-         , first_time_homebuyer_flag as first_time_homebuyer_indicator
-         , to_date(maturity_date, 'YYYYMM') as maturity_date
-         , metropolitan_statistical_area_msa_or_metropolitan_division
-            as msa_code
-         , to_number(
-            mortgage_insurance_percentage_mi
-         ) as mortgage_insurance_percentage_mi
-         , to_number(number_of_units) as number_of_units
-         , occupancy_status
-         , to_number(
-            original_combined_loan_to_value_cltv
-         ) as original_combined_loan_to_value_cltv
-         , to_number(
-            original_debt_to_income_dti_ratio
-         ) as original_debt_to_income_dti_ratio
-         , to_number(original_upb) as original_upb
-         , to_number(original_loan_to_value_ltv) as original_loan_to_value_ltv
-         , to_number(original_interest_rate) as original_interest_rate
-         , channel
-         , prepayment_penalty_mortgage_ppm_flag as prepayment_penalty_indicator
-         , amortization_type_formerly_product_type as amortization_type
-         , property_state
-         , property_type
-         , case
-            when postal_code = '00' then '000'
-            else substr(postal_code, 1, 3)
-         end as postal_code
-         , loan_sequence_number as loan_identifier
-         , loan_purpose
-         , to_number(original_loan_term) as original_loan_term
-         , to_number(number_of_borrowers) as number_of_borrowers
-         , case
-            when upper(seller_name) = 'OTHER SELLERS' then 'OTHER'
-            else seller_name
-         end as seller_name
-         , coalesce(super_conforming_flag, 'N') as super_conforming_flag
-         , pre_harp_loan_sequence_number
-         , case
-            when program_indicator != '9' then program_indicator
-         end as special_eligibility_program
-         , coalesce(harp_indicator, 'N') as harp_indicator
-         , property_valuation_method
-         , interest_only_i_o_indicator
-         , null as vantagescore_4_0
-         , case
-            when substr(loan_sequence_number, 2, 2) = '99' then 1999
-            else 2000 + to_number(substr(loan_sequence_number, 2, 2))
-         end as origination_year
-         , to_number(substr(loan_sequence_number, 5, 1)) as origination_quarter
-         , release_id
-         , 'FRE' as data_source
-         , (
-            select km.loan_durable_key
-            from dim_loan_key_map km
-            where
-               km.data_source = 'FRE'
-               and km.loan_identifier = ods_orig_pre202607.loan_sequence_number
-         ) as loan_durable_key
-      from ods_orig_pre202607
-      where release_id = in_release_id
-   ) s
+      ) s
       on (
          t.release_id = s.release_id
          and t.loan_identifier = s.loan_identifier
@@ -299,11 +228,7 @@ begin
    into l_ods_new
    from ods_orig
    where release_id = in_release_id;
-   select count(*)
-   into l_ods_old
-   from ods_orig_pre202607
-   where release_id = in_release_id;
-   l_ods_rows := l_ods_new + l_ods_old;
+   l_ods_rows := l_ods_new;
    select count(*)
    into l_dim_rows
    from dim_loan

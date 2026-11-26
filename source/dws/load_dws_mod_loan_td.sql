@@ -2,22 +2,13 @@
 -- Load dws mod loan td. See docs/metric_definitions.md for analytical definitions.
 create or replace procedure load_dws_mod_loan_td(
    in_release_id in varchar2
-   , in_only_listed in varchar2 default 'N'
 ) is
    l_modified pls_integer;
    l_release_rows pls_integer;
 begin
    delete from dws_mod_loan_td
    where
-      release_id = in_release_id
-      and (
-         in_only_listed = 'N'
-         or loan_identifier in (
-            select loan_identifier
-            from dw_recompute_loan
-            where release_id = in_release_id
-         )
-      );
+      release_id = in_release_id;
 
    insert into dws_mod_loan_td (
       loan_identifier
@@ -31,22 +22,9 @@ begin
    )
    with
 
-   scope_listed as (
-      select loan_identifier
-      from dw_recompute_loan
-      where
-         release_id = in_release_id
-         and change_kind != 'REMOVED'
-         and in_only_listed = 'Y'
-   )
-
-   , scope as (
-      select loan_identifier
-      from dim_loan
-      where release_id = in_release_id and in_only_listed = 'N'
-      union all
-      select loan_identifier
-      from scope_listed
+   scope as (
+      select loan_identifier from dim_loan
+      where release_id = in_release_id
    )
 
    , dwd as (
@@ -59,20 +37,8 @@ begin
          , data_source
          , release_id
       from dwd_loan_monthly_perf
-      where release_id = in_release_id and in_only_listed = 'N'
-      union all
-      select
-         w.loan_identifier
-         , w.monthly_reporting_period
-         , w.current_loan_delinquency_status
-         , w.zero_balance_code
-         , w.modification_flag
-         , w.data_source
-         , w.release_id
-      from dwd_loan_monthly_perf w
-      inner join scope_listed sl
-         on w.loan_identifier = sl.loan_identifier
-      where w.release_id = in_release_id  -- noqa: RF02,RF03
+      where release_id = in_release_id
+
    )
 
    , dim as (
