@@ -83,7 +83,7 @@ An exit in the destination month overrides its delinquency state. Source meaning
 | LOAN_SALE | `15`, `16` |
 | DEFECT | `96` (confirmed underwriting or servicing defect) |
 
-These exit codes occur in the final reporting month (User Guide p.16). LIQUIDATED includes several disposition types and must not be described as exclusively foreclosure. `python/reconcile_transition.py` recomputes states and every transition cell directly from raw monthly files without reading the code dimensions.
+These exit codes occur in the final reporting month (User Guide p.16). LIQUIDATED includes several disposition types and must not be described as exclusively foreclosure.
 
 ## 6. Outcomes after first modification
 
@@ -93,7 +93,7 @@ Modification Flag `Y` means modified this month, `P` means previously modified, 
 
 Redefault means a 60+ observation in months 1–12 after modification, excluding the modification month itself. Month-12 status uses the delinquency state at that month, or the exit state if the loan exited earlier. Loans not yet observable through month 12 and without an earlier exit have a NULL status. Only observable loans enter either the numerator or denominator of the rates.
 
-`ads_modification_outcome` groups by origination year, first modification year, and prior 60+ status. It records modified/observable/redefault/current/prepaid counts. Redefault and current rates divide by observable loans and are NULL for a zero denominator. Window choices and grouping are internal analysis definitions. `python/reconcile_modification.py` independently recomputes every modified-loan summary from raw monthly records.
+`ads_modification_outcome` groups by origination year, first modification year, and prior 60+ status. It records modified/observable/redefault/current/prepaid counts. Redefault and current rates divide by observable loans and are NULL for a zero denominator. Window choices and grouping are internal analysis definitions.
 
 ## 8. Analytical scope
 
@@ -118,4 +118,4 @@ Final outcome uses the last exit code through the release, or ACTIVE if no exit.
 
 After a 60+ observation, three consecutive calendar months in `00` with no exit code form a cure at the third current month. Missing months, `01`, `XX`, 60+, and exits break the streak. A later 60+ observation is a relapse. Another cure can be counted after a new 60+ episode, but an uninterrupted current streak produces only one cure. These are internal analysis definitions; source status meanings are in User Guide p.10.
 
-`ads_cure_redefault_segment` stores distinct loans ever 60+, distinct cured loans, cure events, and distinct loans with a post-cure relapse. Cure events may exceed distinct cured loans. `cure_rate = cured_loans / dlq60_loans`, NULL when the denominator is zero. A separate relapse-rate denominator is not defined here. `python/reconcile_segment.py` independently checks the segmented outputs, including cure events, from raw files and Census references.
+`ads_cure_redefault_segment` stores distinct loans ever 60+, distinct cured loans, cure events, and distinct loans with a post-cure relapse. Cure events may exceed distinct cured loans. `cure_rate = cured_loans / dlq60_loans`, NULL when the denominator is zero. A separate relapse-rate denominator is not defined here.
