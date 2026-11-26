@@ -27,7 +27,6 @@
     </dl>
   </section>
 
-  <p th:if="${hasNewEvidence}" th:text="#{case.newEvidence}">Newer evidence exists; this case still shows the version referenced when it was opened.</p>
   <div th:replace="~{evidence :: evidence}"></div>
 
   <section class="card">

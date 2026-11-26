@@ -1,12 +1,11 @@
 -- Name: candidate_delivery.sql
--- Purpose: add the candidate source and pin case evidence; create the candidate delivery tables and the transactional stage area.
+-- Purpose: add the candidate source and one evidence record per candidate; create the candidate delivery tables and the transactional stage area.
 -- Requires: oltp_tables.sql; run once by loan_oltp through scripts/run_sql.sh.
 -- Called by: candidate migration; a fresh install runs this file after oltp_tables.sql.
 -- run_sql.sh already exits at the first SQL error.
 
 alter table review_candidate add (
    candidate_source varchar2(6) default 'SAMPLE' not null
-   , latest_evidence_id number
 );
 alter table review_candidate add constraint review_candidate_source_ck
 check (candidate_source in ('SAMPLE', 'DW', 'TEST'));
@@ -21,7 +20,7 @@ create table review_candidate_delivery (
    , published_at timestamp(6)
    , constraint review_candidate_delivery_pk primary key (delivery_id)
    , constraint review_candidate_delivery_status_ck check (
-      status in ('PREPARING', 'VALIDATED', 'PUBLISHED', 'FAILED')
+      status in ('PREPARING', 'PUBLISHED', 'FAILED')
    )
 );
 
@@ -56,8 +55,7 @@ create table review_evidence (
    , content_sha256 varchar2(64) not null
    , created_at timestamp(6) default systimestamp not null
    , constraint review_evidence_pk primary key (evidence_id)
-   , constraint review_evidence_content_uk unique (candidate_id, content_sha256)
-   , constraint review_evidence_candidate_uk unique (candidate_id, evidence_id)
+   , constraint review_evidence_candidate_uk unique (candidate_id)
    , constraint rev_rcd_fk foreign key (
       candidate_id
    ) references review_candidate (candidate_id)
@@ -83,16 +81,6 @@ create table review_evidence_month (
    ) references review_evidence (evidence_id)
 );
 
-alter table review_candidate add constraint rcd_rev_fk foreign key (
-   candidate_id, latest_evidence_id
-) references review_evidence (candidate_id, evidence_id);
-alter table risk_review_case add evidence_id number;
-alter table risk_review_case add constraint rrc_rev_fk
-foreign key (candidate_id, evidence_id)
-references review_evidence (candidate_id, evidence_id);
-create index risk_review_case_evidence_idx on risk_review_case (
-   candidate_id, evidence_id
-);
 create index review_evidence_delivery_idx on review_evidence (delivery_id);
 
 create global temporary table review_candidate_stage (
@@ -263,7 +251,5 @@ comment on column review_evidence_month_stage.zero_balance_effective_date is 'Ca
 comment on column review_evidence_month_stage.modification_flag is 'Candidate delivery: modification_flag';
 comment on table review_candidate_import_lock is 'Candidate delivery: review_candidate_import_lock; column order in python/candidate_import.py';
 comment on column review_candidate_import_lock.lock_id is 'Candidate delivery: lock_id';
-comment on column review_candidate.candidate_source is 'Source: SAMPLE reference interface review_api.generate_candidates, DW published by candidate_publish with evidence, TEST test fixture';
-comment on column review_candidate.latest_evidence_id is 'Latest published evidence version; identical content reuses the existing version';
-comment on column risk_review_case.evidence_id is 'Evidence version pinned when the case was opened; later deliveries do not overwrite it';
+comment on column review_candidate.candidate_source is 'Source: SAMPLE seed candidate, DW published by candidate_publish with evidence, TEST test fixture';
 -- noqa: enable=LT05

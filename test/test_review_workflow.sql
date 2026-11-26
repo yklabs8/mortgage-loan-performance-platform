@@ -45,9 +45,36 @@ create or replace package body test_review_workflow as
                and p.monthly_reporting_period = c.reporting_month
          );
       -- 1. Select candidates: 2020-06 should have some, and a rerun adds none
-      review_api.generate_candidates(
-         'R47', date '2020-06-01', 'DLQ60_ENTRY', l_created
-      );
+      insert into loan_oltp.review_candidate (
+         rule_version_id, data_source, loan_identifier, reporting_month,
+         delinquency_status, source_release_id, candidate_source
+      )
+      with rule as (
+         select v.rule_version_id, v.min_delinquency_status
+         from loan_oltp.review_rule_version v
+         inner join loan_oltp.review_rule r on r.rule_id=v.rule_id
+         where r.rule_code='DLQ60_ENTRY' and r.is_active='Y'
+            and v.effective_from<=date '2020-06-01'
+         order by v.effective_from desc, v.version_no desc
+         fetch first 1 row only
+      )
+      select r.rule_version_id, p.data_source, p.loan_identifier,
+         p.monthly_reporting_period, p.current_loan_delinquency_status,
+         p.release_id, 'TEST'
+      from loan_dw.dwd_loan_monthly_perf p
+      cross join rule r
+      left join loan_dw.dwd_loan_monthly_perf prev
+         on prev.release_id=p.release_id and prev.loan_identifier=p.loan_identifier
+            and prev.monthly_reporting_period=add_months(p.monthly_reporting_period,-1)
+      where p.release_id='R47' and p.monthly_reporting_period=date '2020-06-01'
+         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)>=r.min_delinquency_status
+         and coalesce(loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status),0)<r.min_delinquency_status
+         and not exists (
+            select 1 from loan_oltp.review_candidate c
+            where c.rule_version_id=r.rule_version_id and c.data_source=p.data_source
+               and c.loan_identifier=p.loan_identifier and c.reporting_month=p.monthly_reporting_period
+         );
+      l_created := sql%rowcount;
       -- 108 is the result before the definition was moved into the dlq_level function; it must be unchanged after the rewrite
       check_true(
          l_created + l_existing_sample = 108
@@ -61,9 +88,36 @@ create or replace package body test_review_workflow as
          and review_api.dlq_level('XX') is null
          , 'dlq_level: RA -> 99, 03 -> 3, 00 -> 0, XX -> null'
       );
-      review_api.generate_candidates(
-         'R47', date '2020-06-01', 'DLQ60_ENTRY', l_created_again
-      );
+      insert into loan_oltp.review_candidate (
+         rule_version_id, data_source, loan_identifier, reporting_month,
+         delinquency_status, source_release_id, candidate_source
+      )
+      with rule as (
+         select v.rule_version_id, v.min_delinquency_status
+         from loan_oltp.review_rule_version v
+         inner join loan_oltp.review_rule r on r.rule_id=v.rule_id
+         where r.rule_code='DLQ60_ENTRY' and r.is_active='Y'
+            and v.effective_from<=date '2020-06-01'
+         order by v.effective_from desc, v.version_no desc
+         fetch first 1 row only
+      )
+      select r.rule_version_id, p.data_source, p.loan_identifier,
+         p.monthly_reporting_period, p.current_loan_delinquency_status,
+         p.release_id, 'TEST'
+      from loan_dw.dwd_loan_monthly_perf p
+      cross join rule r
+      left join loan_dw.dwd_loan_monthly_perf prev
+         on prev.release_id=p.release_id and prev.loan_identifier=p.loan_identifier
+            and prev.monthly_reporting_period=add_months(p.monthly_reporting_period,-1)
+      where p.release_id='R47' and p.monthly_reporting_period=date '2020-06-01'
+         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)>=r.min_delinquency_status
+         and coalesce(loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status),0)<r.min_delinquency_status
+         and not exists (
+            select 1 from loan_oltp.review_candidate c
+            where c.rule_version_id=r.rule_version_id and c.data_source=p.data_source
+               and c.loan_identifier=p.loan_identifier and c.reporting_month=p.monthly_reporting_period
+         );
+      l_created_again := sql%rowcount;
       check_true(l_created_again = 0, 'Rerun of the same month added ' || l_created_again || ' rows');
 
       rollback;

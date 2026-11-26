@@ -122,9 +122,6 @@ class ReviewWebTest {
             .andExpect(model().attribute("candidates", empty()));
         // Write inputs too: SQL stuffed into the release is stopped by format validation, and no database row changes
         long before = count("select count(*) from review_candidate");
-        mvc.perform(post("/candidates/generate").with(as(MANAGER)).with(csrf())
-                .param("releaseId", "R47' or 1=1 --").param("month", "2020-07").param("ruleCode", "DLQ60_ENTRY"))
-            .andExpect(status().isForbidden());
         assertThat(count("select count(*) from review_candidate")).isEqualTo(before);
     }
 
@@ -217,9 +214,6 @@ class ReviewWebTest {
             .andExpect(model().attributeHasFieldErrors("decisionForm", "decisionType"));
         mvc.perform(post("/cases/{id}/assign", caseId).with(as(MANAGER)).with(csrf()).param("assigneeUserId", "-1"))
             .andExpect(model().attributeHasFieldErrors("assignForm", "assigneeUserId"));
-        mvc.perform(post("/candidates/generate").with(as(MANAGER)).with(csrf())
-                .param("releaseId", "R47").param("month", "2020-13").param("ruleCode", "DLQ60_ENTRY"))
-            .andExpect(status().isForbidden());
         // Nothing was written to the database: only the one note written by caseInReview()
         assertThat(count("select count(*) from case_annotation where case_id = " + caseId)).isEqualTo(1);
         assertThat(caseStatus(caseId)).isEqualTo("IN_REVIEW");
@@ -268,9 +262,6 @@ class ReviewWebTest {
     void analystCannotUseManagerActions() throws Exception {
         long caseId = openCase(ANALYST);
         long analystId = userId(ANALYST);
-        mvc.perform(post("/candidates/generate").with(as(ANALYST)).with(csrf())
-                .param("releaseId", "R47").param("month", "2020-07").param("ruleCode", "DLQ60_ENTRY"))
-            .andExpect(status().isForbidden());
         mvc.perform(post("/cases/{id}/assign", caseId).with(as(ANALYST)).with(csrf())
                 .param("assigneeUserId", String.valueOf(analystId)))
             .andExpect(status().isForbidden());
@@ -326,9 +317,6 @@ class ReviewWebTest {
     @Test
     @DisplayName("Full workflow: candidate -> open -> assign -> note -> escalate -> close -> visible in the report; operations the database rejects show a readable reason")
     void fullWorkflow() throws Exception {
-        mvc.perform(post("/candidates/generate").with(as(MANAGER)).with(csrf())
-                .param("releaseId", "R47").param("month", "2020-07").param("ruleCode", "DLQ60_ENTRY"))
-            .andExpect(status().isForbidden());
 
         long caseId = openCase(ANALYST);
         // Opening the same candidate again: the unique constraint rejects it and the reason is shown

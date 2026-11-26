@@ -30,3 +30,6 @@ grant update (current_status, updated_by_user_id) on risk_review_case
 to loan_test;
 grant select on risk_review_case_seq to loan_test;
 grant select on case_status_transition to loan_test;
+
+-- Test candidate fixtures roll back with their cases.
+grant insert on review_candidate to loan_test;

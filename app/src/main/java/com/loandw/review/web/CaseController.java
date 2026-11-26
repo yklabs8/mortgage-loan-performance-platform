@@ -52,13 +52,11 @@ public class CaseController {
         CaseDetail detail = service.visibleCase(caseId, auth.getName())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No such case"));
         var ref = repo.caseEvidence(caseId);
-        model.addAttribute("evidence", repo.evidence(ref.evidenceId()).orElse(null));
-        model.addAttribute("hasNewEvidence", ref.latestEvidenceId() != null
-            && !ref.latestEvidenceId().equals(ref.evidenceId()));
+        model.addAttribute("evidence", repo.evidence(ref).orElse(null));
         model.addAttribute("c", detail);
-        model.addAttribute("loanInfo", repo.loanInfo(ref.evidenceId()).orElse(null));
+        model.addAttribute("loanInfo", repo.loanInfo(ref).orElse(null));
         model.addAttribute("months",
-            repo.recentMonths(ref.evidenceId(), detail.reportingMonth()));
+            repo.recentMonths(ref, detail.reportingMonth()));
         model.addAttribute("activities", repo.activities(caseId));
         // The role at login only decides whether manager drop-downs are shown; whether the user can view or act is decided by the service layer from the current database role
         if (CurrentUserAdvice.isManager(auth)) {

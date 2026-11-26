@@ -1,7 +1,6 @@
 -- Name: candidate_publish.sql
 -- Purpose: package candidate_publish: apply the review rule to one release and reporting month of the warehouse,
 --          and fill the three candidate stage tables with candidates, their evidence, and up to 13 months of history.
---          1. stage_month: pick loans that entered the rule's delinquency level this month (same rule as review_api.generate_candidates),
 --             copy their origination fields from dim_loan and their monthly history from dwd_loan_monthly_perf, then call seal
 --          2. seal: compute each evidence row's content digest and return the delivery manifest (scope, rule, row counts, content digest)
 --          python/candidate_import.py calls stage_month, checks the staged rows independently, and merges them into the review tables
@@ -48,7 +47,6 @@ create or replace package body candidate_publish is
       if in_reporting_month is null or in_reporting_month != trunc(in_reporting_month, 'MM') then
          raise_application_error(-20601, 'Reporting month must be the first day of a month');
       end if;
-      -- Same rule version as review_api.generate_candidates: the latest version effective in this month
       select rule_id
       into l_rule_id
       from review_rule

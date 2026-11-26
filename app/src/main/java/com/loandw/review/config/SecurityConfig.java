@@ -32,7 +32,6 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/css/**", "/login", "/error").permitAll()
-                .requestMatchers("/candidates/generate").denyAll()
                 .requestMatchers(HttpMethod.POST, "/cases/*/assign", "/cases/*/decide").hasRole(MANAGER)
                 .anyRequest().authenticated())
             .formLogin(form -> form.loginPage("/login").defaultSuccessUrl("/", true).permitAll()

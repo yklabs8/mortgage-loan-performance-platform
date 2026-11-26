@@ -56,7 +56,7 @@ public class CandidateController {
     public String detail(@PathVariable long candidateId, Model model) {
         var candidate = repo.candidate(candidateId).orElseThrow(() ->
             new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
-        Long id = repo.latestEvidence(candidateId);
+        Long id = repo.candidateEvidence(candidateId);
         model.addAttribute("c", candidate);
         model.addAttribute("evidence", repo.evidence(id).orElse(null));
         model.addAttribute("loanInfo", repo.loanInfo(id).orElse(null));

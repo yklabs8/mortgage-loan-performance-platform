@@ -43,10 +43,6 @@ def clean_candidates(cur, where, **binds):
             cur.execute("delete from case_status_history where case_id=:c", c=case_id)
             cur.execute("delete from risk_review_case where case_id=:c", c=case_id)
         cur.execute(
-            "update review_candidate set latest_evidence_id=null where candidate_id=:c",
-            c=cid,
-        )
-        cur.execute(
             "delete from review_evidence_month where evidence_id in (select evidence_id from review_evidence where candidate_id=:c)",
             c=cid,
         )
@@ -150,10 +146,10 @@ class CandidatePublicationTest(unittest.TestCase):
         result = {}
         with self.p.connection() as conn, conn.cursor() as cur:
             for t, sql in {
-                "candidate": "select candidate_id, candidate_source, latest_evidence_id, delinquency_status, source_release_id from review_candidate where loan_identifier=:l",
+                "candidate": "select candidate_id, candidate_source, delinquency_status, source_release_id from review_candidate where loan_identifier=:l",
                 "evidence": "select evidence_id,candidate_id,rawtohex(delivery_id),content_sha256 from review_evidence where loan_identifier=:l order by evidence_id",
                 "month": "select m.evidence_id,m.monthly_reporting_period,m.current_actual_upb from review_evidence_month m join review_evidence e on e.evidence_id=m.evidence_id where e.loan_identifier=:l order by m.evidence_id,m.monthly_reporting_period",
-                "case": "select c.case_id,c.evidence_id from risk_review_case c join review_candidate r on r.candidate_id=c.candidate_id where r.loan_identifier=:l",
+                "case": "select c.case_id,c.candidate_id from risk_review_case c join review_candidate r on r.candidate_id=c.candidate_id where r.loan_identifier=:l",
             }.items():
                 cur.execute(sql, l=self.loan)
                 result[t] = cur.fetchall()
@@ -178,32 +174,7 @@ class CandidatePublicationTest(unittest.TestCase):
             [len(before[k]) for k in ["candidate", "evidence", "month"]], [1, 1, 1]
         )
 
-    def test_new_evidence_keeps_case_reference(self):
-        self.publish()
-        before = self.snapshot()
-        cid, _, old_evidence, *_ = before["candidate"][0]
-        with self.p.connection() as conn, conn.cursor() as cur:
-            cur.execute("select min(user_id) from app_user where is_active='Y'")
-            user = cur.fetchone()[0]
-            cur.execute(
-                "insert into risk_review_case (case_number,candidate_id,opened_by_user_id,updated_by_user_id,evidence_id) values (:n,:c,:u,:u,:e)",
-                n=self.loan,
-                c=cid,
-                u=user,
-                e=old_evidence,
-            )
-            conn.commit()
-        self.publish(amount="0", previous="01")
-        after = self.snapshot()
-        self.assertEqual(after["candidate"][0][0], cid)
-        self.assertNotEqual(after["candidate"][0][2], old_evidence)
-        self.assertEqual(after["case"][0][1], old_evidence)
-        self.assertEqual(
-            [len(after[k]) for k in ["candidate", "evidence", "month"]], [1, 2, 3]
-        )
-
     def test_month_merge_failure_rolls_back_everything_and_retry(self):
-        self.publish()
         before = self.snapshot()
 
         def fail(table):
@@ -218,7 +189,7 @@ class CandidatePublicationTest(unittest.TestCase):
         self.assertIn("monthly evidence", error)
         self.publish(amount="42")
         self.assertEqual(self.status(self.deliveries[-1]), ("PUBLISHED", None))
-        self.assertEqual(len(self.snapshot()["evidence"]), 2)
+        self.assertEqual(len(self.snapshot()["evidence"]), 1)
 
     def test_zero_candidates_published(self):
         def empty(cur, _text):
@@ -249,7 +220,7 @@ class CandidatePublicationTest(unittest.TestCase):
         after = self.snapshot()["candidate"][0]
         self.assertEqual(after[0], before[0])
         self.assertEqual(after[1], "DW")
-        self.assertEqual(after[3:], before[3:])
+        self.assertEqual(after[2:], before[2:])
 
     def test_tampering_after_sealing_is_rejected(self):
         cases = [
@@ -277,14 +248,13 @@ class CandidatePublicationTest(unittest.TestCase):
             conn.cursor() as cur,
             self.assertRaisesRegex(ValueError, "budget"),
         ):
-            self.p.guard(cur, 161 * self.p.MIB)
+            self.p.guard(cur, 33 * self.p.MIB)
         self.assertFalse(self.snapshot()["candidate"])
 
     def test_two_independent_runs_publish_once(self):
         import threading
         import time
         from concurrent.futures import ThreadPoolExecutor
-        from unittest.mock import patch
 
         written = threading.Event()
         release = threading.Event()
@@ -296,11 +266,7 @@ class CandidatePublicationTest(unittest.TestCase):
                 if not release.wait(5):
                     raise RuntimeError("test wait timed out")
 
-        # Disable the local file lock to simulate two different checkouts; the Oracle row lock stays.
-        with (
-            patch.object(self.p.fcntl, "flock"),
-            ThreadPoolExecutor(2) as pool,
-        ):
+        with ThreadPoolExecutor(2) as pool:
             a = pool.submit(self.publish, after_merge=pause)
             try:
                 self.assertTrue(written.wait(10))
@@ -392,7 +358,7 @@ class CandidateSelectionTest(unittest.TestCase):
         with self.p.connection() as conn, conn.cursor() as cur:
             cur.execute(
                 """select c.loan_identifier, e.delivery_id from review_candidate c
-                join review_evidence e on e.evidence_id=c.latest_evidence_id
+                join review_evidence e on e.candidate_id=c.candidate_id
                 where c.reporting_month=:m and c.rule_version_id=:r and c.candidate_source='DW'
                 order by c.loan_identifier""",
                 m=datetime.fromisoformat(self.month),

@@ -160,13 +160,11 @@ public class ReviewRepository {
             """).param("id", id).query(String.class).single();
     }
 
-    public record EvidenceRef(Long evidenceId, Long latestEvidenceId) { }
-
-    public EvidenceRef caseEvidence(long id) {
+    public Long caseEvidence(long id) {
         return jdbc.sql("""
-            select rc.evidence_id, c.latest_evidence_id from risk_review_case rc
-            inner join review_candidate c on c.candidate_id=rc.candidate_id where rc.case_id=:id
-            """).param("id", id).query(EvidenceRef.class).single();
+            select e.evidence_id from risk_review_case rc
+            left join review_evidence e on e.candidate_id=rc.candidate_id where rc.case_id=:id
+            """).param("id", id).query(Long.class).single();
     }
 
     public record Evidence(long evidenceId, String deliveryId, String contentSha256,
@@ -199,9 +197,9 @@ public class ReviewRepository {
             """).param("id", id).query(CandidateRow.class).optional();
     }
 
-    public Long latestEvidence(long id) {
-        return jdbc.sql("select latest_evidence_id from review_candidate where candidate_id=:id")
-            .param("id", id).query(Long.class).single();
+    public Long candidateEvidence(long id) {
+        return jdbc.sql("select evidence_id from review_evidence where candidate_id=:id")
+            .param("id", id).query(Long.class).optional().orElse(null);
     }
 
     // ---------- Cases ----------
@@ -392,7 +390,7 @@ public class ReviewRepository {
             .single();
     }
 
-    // ---------- Writes: parameterized DML; candidates keep the reference procedure ----------
+    // ---------- Writes: parameterized DML; candidates are delivered by candidate_publish ----------
 
     /** Open a case; a missing candidate (foreign key) or an already opened case (unique constraint) becomes a readable message. */
     public long openCase(long candidateId, long userId) {
@@ -406,21 +404,19 @@ public class ReviewRepository {
     private long openCaseCall(long candidateId, long userId) {
         int allowed = jdbc.sql("""
             select count(*) from review_candidate where candidate_id=:id
-                and (candidate_source='TEST' or (candidate_source='DW' and latest_evidence_id is not null))
+                and (candidate_source='TEST' or (candidate_source='DW' and exists (select 1 from review_evidence e where e.candidate_id=review_candidate.candidate_id)))
             """).param("id", candidateId).query(Integer.class).single();
         if (allowed != 1) throw new ReviewApiException("error.candidate.noEvidence");
         var key = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             var statement = con.prepareStatement("""
                 insert into risk_review_case (case_number, candidate_id, current_status,
-                    opened_by_user_id, updated_by_user_id, evidence_id)
-                values ('RRC-' || lpad(risk_review_case_seq.nextval, 6, '0'), ?, 'OPEN', ?, ?,
-                    (select latest_evidence_id from review_candidate where candidate_id=?))
+                    opened_by_user_id, updated_by_user_id)
+                values ('RRC-' || lpad(risk_review_case_seq.nextval, 6, '0'), ?, 'OPEN', ?, ?)
                 """, new String[]{"CASE_ID"});
             statement.setLong(1, candidateId);
             statement.setLong(2, userId);
             statement.setLong(3, userId);
-            statement.setLong(4, candidateId);
             return statement;
         }, key);
         if (key.getKey() == null) throw new ReviewApiException("error.candidate.noEvidence");

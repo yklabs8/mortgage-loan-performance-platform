@@ -90,8 +90,6 @@ class CandidateWebTest {
             .param("id", id).param("sha", hash.repeat(64)).query(Long.class).single();
         j.sql("insert into review_evidence_month (evidence_id, monthly_reporting_period, current_loan_delinquency_status) values (:e, date '2020-06-01', '02')")
             .param("e", eid).update();
-        j.sql("update review_candidate set latest_evidence_id=:e where candidate_id=:id")
-            .param("e", eid).param("id", id).update();
         return eid;
     }
 
@@ -100,8 +98,7 @@ class CandidateWebTest {
         try (var c = ownerConnection()) {
             var j = JdbcClient.create(new SingleConnectionDataSource(c, true));
             for (Long id : ids) {
-                j.sql("update review_candidate set latest_evidence_id=null where candidate_id=:id").param("id", id).update();
-                j.sql("delete from review_evidence_month where evidence_id in (select evidence_id from review_evidence where candidate_id=:id)").param("id", id).update();
+                        j.sql("delete from review_evidence_month where evidence_id in (select evidence_id from review_evidence where candidate_id=:id)").param("id", id).update();
                 j.sql("delete from review_evidence where candidate_id=:id").param("id", id).update();
                 j.sql("delete from review_candidate where candidate_id=:id").param("id", id).update();
             }
@@ -111,22 +108,18 @@ class CandidateWebTest {
     }
 
     @Test
-    void frozenEvidenceAndNewVersionNotice() throws Exception {
+    void candidateEvidenceVisibleFromCase() throws Exception {
         mvc.perform(get("/candidates/{id}", ids.get(0)).with(user("manager_demo").roles("MANAGER")))
             .andExpect(status().isOk()).andExpect(content().string(containsString("CA")))
             .andExpect(content().string(containsString("missing")));
         long caseId = service.openCase(ids.get(0), "manager_demo");
-        assertThat(repo.caseEvidence(caseId).evidenceId()).isEqualTo(evidenceId);
-        try (var c = ownerConnection()) {
-            addEvidence(JdbcClient.create(new SingleConnectionDataSource(c, true)), ids.get(0), "b");
-            c.commit();
-        }
-        assertThat(repo.caseEvidence(caseId).evidenceId()).isEqualTo(evidenceId);
+        assertThat(repo.caseEvidence(caseId)).isEqualTo(evidenceId);
+        assertThat(repo.caseEvidence(caseId)).isEqualTo(evidenceId);
         assertThat(repo.loanInfo(evidenceId).orElseThrow().propertyState()).isEqualTo("CA");
         assertThat(repo.recentMonths(evidenceId, LocalDate.of(2020,6,1))).hasSize(13)
             .filteredOn(ReviewRepository.MonthRow::missing).hasSize(12);
         mvc.perform(get("/cases/{id}", caseId).with(user("manager_demo").roles("MANAGER")))
-            .andExpect(status().isOk()).andExpect(content().string(containsString("Newer evidence exists")))
+            .andExpect(status().isOk())
             .andExpect(content().string(containsString("CA")));
     }
 

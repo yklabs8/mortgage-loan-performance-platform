@@ -1,14 +1,13 @@
-"""Select review candidates in Oracle and publish them as loan_oltp in a single transaction; called by a scheduler or the command line.
+"""Select review candidates in Oracle and publish them as loan_oltp in a single transaction; called from the command line.
 
 Usage: .venv/bin/python python/candidate_import.py <release> <reporting month, first day: YYYY-MM-01>
 Requires: source/oltp/candidate_delivery.sql and candidate_publish.sql. Reads only the private password file and never uses the caller's account.
 Steps: the PL/SQL procedure candidate_publish.stage_month applies the review rule to the warehouse and fills this session's stage tables;
 this program then checks every staged row independently (business keys, rule, months, digests) and merges them in the same transaction.
 The delivery ID is derived from the manifest, so identical content is published once and a repeated run changes nothing.
-PREPARING and FAILED are recorded on a second connection; business rows, VALIDATED, and PUBLISHED share one transaction.
+PREPARING, business rows and PUBLISHED share one transaction; FAILED is recorded after rollback.
 """
 
-import fcntl
 import hashlib
 import json
 import re
@@ -20,7 +19,6 @@ from pathlib import Path
 import oracledb
 
 from db import password
-from failure_codes import SpaceGuardError
 
 MIB = 1048576
 RULE_CODE = "DLQ60_ENTRY"
@@ -302,16 +300,22 @@ def guard(cur, reserve=0):
     cur.execute("select sum(bytes) from user_free_space where tablespace_name='USERS'")
     free = cur.fetchone()[0]
     used = usage(cur)
-    # All candidate objects (including registration LOBs) are conservatively counted against 160 MiB.
-    if used + reserve > 160 * MIB or free is None or free - reserve < 500 * MIB:
-        raise SpaceGuardError(
-            "Not enough room: candidate 160 MiB budget or at least 500 MiB free in USERS"
+    # All candidate objects (including registration LOBs) are conservatively counted against 32 MiB.
+    if used + reserve > 32 * MIB or free is None or free - reserve < 500 * MIB:
+        raise ValueError(
+            "Not enough room: candidate 32 MiB budget or at least 500 MiB free in USERS"
         )
     return {"candidate_bytes": used, "users_free_bytes": free}
 
 
 def merge(cur, delivery, after_merge):
     match = " and ".join("c." + c + "=s." + c for c in KEY)
+    cur.execute(f"""select count(*) from review_evidence_stage s
+        join review_candidate c on ({match})
+        join review_evidence e on e.candidate_id=c.candidate_id
+        where e.content_sha256!=s.content_sha256""")
+    if cur.fetchone()[0]:
+        raise ValueError("Candidate already has different evidence")
     cur.execute(f"""merge into review_candidate c using review_candidate_stage s on ({match})
         when matched then update set c.candidate_source='DW'
         when not matched then insert ({",".join(CANDIDATE_COLUMNS["review_candidate"])},candidate_source)
@@ -322,7 +326,7 @@ def merge(cur, delivery, after_merge):
         f"""insert into review_evidence (candidate_id,delivery_id,{",".join(cols)})
         select c.candidate_id,:d,{",".join("s." + c for c in cols)}
         from review_evidence_stage s join review_candidate c on {match}
-        where not exists (select 1 from review_evidence e where e.candidate_id=c.candidate_id and e.content_sha256=s.content_sha256)""",
+        where not exists (select 1 from review_evidence e where e.candidate_id=c.candidate_id)""",
         d=delivery,
     )
     after_merge("review_evidence")
@@ -335,12 +339,6 @@ def merge(cur, delivery, after_merge):
         join review_evidence e on e.candidate_id=c.candidate_id and e.content_sha256=v.content_sha256
         where not exists (select 1 from review_evidence_month m where m.evidence_id=e.evidence_id and m.monthly_reporting_period=s.monthly_reporting_period)""")
     after_merge("review_evidence_month")
-    cur.execute(f"""merge into review_candidate c using
-        (select c.candidate_id,e.evidence_id from review_evidence_stage s
-         join review_candidate c on {match}
-         join review_evidence e on e.candidate_id=c.candidate_id and e.content_sha256=s.content_sha256) v
-        on (c.candidate_id=v.candidate_id)
-        when matched then update set c.latest_evidence_id=v.evidence_id""")
 
 
 def stage(cur, release, reporting_month):
@@ -368,19 +366,10 @@ def publish(release, reporting_month, after_merge=lambda _table: None, restage=N
     if not re.fullmatch(r"R[0-9]+", release):
         raise ValueError("Invalid release label")
     first_of_month(reporting_month)
-    lockpath = Path(__file__).resolve().parents[1] / "data/locks/candidate_import.lock"
-    lockpath.parent.mkdir(parents=True, exist_ok=True)
-    with (
-        lockpath.open("a") as lock,
-        connection() as conn,
-        connection() as ledger,
-        conn.cursor() as cur,
-        ledger.cursor() as lcur,
-    ):
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        # A database row lock also protects runs from different machines; stage tables are session-private temporary tables.
+    with connection() as conn, conn.cursor() as cur:
+        # Hold the database lock from staging through the publication commit.
         cur.execute(
-            "select lock_id from review_candidate_import_lock where lock_id=1 for update wait 3"
+            "select lock_id from review_candidate_import_lock where lock_id=1 for update wait 30"
         )
         cur.fetchone()
         text = stage(cur, release, reporting_month)
@@ -389,60 +378,43 @@ def publish(release, reporting_month, after_merge=lambda _table: None, restage=N
         sha = hashlib.sha256(text.encode()).hexdigest()
         delivery_hex = sha[:32]
         delivery = bytes.fromhex(delivery_hex)
-        lcur.execute(
+        cur.execute(
             "select status,manifest_sha256 from review_candidate_delivery where delivery_id=:d",
             d=delivery,
         )
-        prior = lcur.fetchone()
+        prior = cur.fetchone()
         if prior and prior[1] != sha:
             raise ValueError("Same delivery ID with different content")
         if prior and prior[0] == "PUBLISHED":
             conn.rollback()
             return delivery_hex
         m = json.loads(text)
-        # Two in-flight copies of every staged row plus indexes, before anything is registered.
-        reserve = (
-            m["rows"]["review_evidence"] * 4096
-            + m["rows"]["review_evidence_month"] * 1024
-            + 4 * MIB
-        )
-        guard(cur, reserve)
-        # The registration is committed on its own connection; a commit here would empty the stage tables.
-        if prior:
-            lcur.execute(
-                "update review_candidate_delivery set status='PREPARING',error_message=null where delivery_id=:d and status!='PUBLISHED'",
-                d=delivery,
-            )
-        else:
-            lcur.execute(
-                "insert into review_candidate_delivery (delivery_id,manifest_sha256,manifest_json,status) values (:d,:h,:j,'PREPARING')",
-                d=delivery,
-                h=sha,
-                j=text,
-            )
-        ledger.commit()
         try:
-            cur.execute(
-                "select status,manifest_sha256 from review_candidate_delivery where delivery_id=:d for update",
-                d=delivery,
+            # Allow stage and persistent rows plus indexes and registration overhead.
+            reserve = (
+                m["rows"]["review_evidence"] * 4096
+                + m["rows"]["review_evidence_month"] * 1024
+                + 4 * MIB
             )
-            status, recorded_sha = cur.fetchone()
-            if recorded_sha != sha:
-                raise ValueError("Same delivery ID with different content")
-            if status == "PUBLISHED":
-                conn.rollback()
-                return delivery_hex
+            guard(cur, reserve)
+            if prior:
+                cur.execute(
+                    "update review_candidate_delivery set status='PREPARING',error_message=null where delivery_id=:d",
+                    d=delivery,
+                )
+            else:
+                cur.execute(
+                    "insert into review_candidate_delivery (delivery_id,manifest_sha256,manifest_json,status) values (:d,:h,:j,'PREPARING')",
+                    d=delivery,
+                    h=sha,
+                    j=text,
+                )
             if select_rule(cur, reporting_month) != m["rule"]:
                 raise ValueError(
                     "Manifest rule version or threshold differs from the database"
                 )
             check_stage(read_stage(cur), m, release, reporting_month)
-            cur.execute(
-                "update review_candidate_delivery set status='VALIDATED' where delivery_id=:d",
-                d=delivery,
-            )
             merge(cur, delivery, after_merge)
-            guard(cur)
             cur.execute(
                 "update review_candidate_delivery set status='PUBLISHED',published_at=systimestamp where delivery_id=:d",
                 d=delivery,
@@ -450,13 +422,25 @@ def publish(release, reporting_month, after_merge=lambda _table: None, restage=N
             conn.commit()
         except Exception as error:
             conn.rollback()
-            message = str(error).encode()[:3900].decode("utf-8", errors="ignore")
-            lcur.execute(
-                "update review_candidate_delivery set status='FAILED',error_message=:e where delivery_id=:d and status!='PUBLISHED'",
-                d=delivery,
-                e=message,
-            )
-            ledger.commit()
+            # Record failure separately, after business rows and the lock rolled back.
+            with connection() as ledger, ledger.cursor() as lcur:
+                lcur.execute(
+                    "select lock_id from review_candidate_import_lock where lock_id=1 for update wait 30"
+                )
+                lcur.fetchone()
+                lcur.execute(
+                    """merge into review_candidate_delivery d using (select :d as id from dual) s
+                    on (d.delivery_id=s.id)
+                    when matched then update set status='FAILED',error_message=:e
+                    where d.status!='PUBLISHED' and d.manifest_sha256=:h
+                    when not matched then insert (delivery_id,manifest_sha256,manifest_json,status,error_message)
+                    values (:d,:h,:j,'FAILED',:e)""",
+                    d=delivery,
+                    h=sha,
+                    j=text,
+                    e=str(error).encode()[:3900].decode("utf-8", errors="ignore"),
+                )
+                ledger.commit()
             raise
     return delivery_hex
 
