@@ -4,26 +4,11 @@
 -- Requires: cdc_review and load_ads_review_case_monthly exist
 -- Called by: run manually or by a scheduler
 
-declare
-   l_calc_id number;
-   l_previous_ids sys.odcinumberlist;
 begin
    cdc_review(10);
-   -- The report and the extraction share one transaction: both update or neither does
+   -- The report and extraction commit together.
    load_ads_review_case_monthly;
-   execute immediate 'lock table dw_ads_snapshot in exclusive mode';
-   select calc_id bulk collect into l_previous_ids from dw_ads_snapshot
-   where output_table = 'ADS_REVIEW_CASE_MONTHLY';
-   record_dw_calculation('ADS_REVIEW_CASE_MONTHLY');
-   -- Under the same exclusive lock, the set difference can only be the snapshot created by this run; it does not depend on IDs being consecutive or ordered.
-   select calc_id into l_calc_id from (
-      select calc_id from dw_ads_snapshot
-      where output_table = 'ADS_REVIEW_CASE_MONTHLY'
-      minus
-      select column_value from table(l_previous_ids)
-   ) own_snapshot;
    commit;
-   dbms_output.put_line('CDC_SNAPSHOT_ID=' || l_calc_id);
 end;
 /
 

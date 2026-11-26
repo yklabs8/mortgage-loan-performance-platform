@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Name: run_end_to_end.sh
 # Purpose: end-to-end test on an empty database, all in Oracle:
-#          1. deploy every object from scratch (warehouse, review database, change capture, lineage)
-#          2. load the sample vintages through external tables, run the quality gate, verify the source batch, build every layer in PL/SQL
+#          1. deploy every object from scratch (warehouse, review database, change capture)
+#          2. load the sample vintages through external tables, run the quality gate, build every layer in PL/SQL
 #          3. select review candidates with the PL/SQL procedure and publish them; a repeated run must change nothing
 #          4. start the web application and walk one case through open, assign, note, escalate, close over HTTP
 #          5. capture the review changes into the warehouse, reconcile them with OLTP, and recompute the monthly review report
@@ -44,8 +44,6 @@ done
 scripts/run_sql.sh source/ods/gather_ods_stats.sql
 scripts/run_sql.sh checks/dq_ods.sql "release_id=$release"
 run_id=$(.venv/bin/python python/etl_log.py start release "$release")
-batch_id=$(.venv/bin/python python/lineage_batch.py begin "$release" "$run_id")
-.venv/bin/python python/lineage_batch.py finish "$release" "$batch_id"
 scripts/2_load_dw_release.sh "$release"
 .venv/bin/python python/etl_log.py end "$run_id" SUCCESS
 

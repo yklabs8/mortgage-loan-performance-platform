@@ -81,7 +81,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
    The shell script copies each file into the Oracle container and removes that copy on exit. Oracle validates the file's column and row counts, loads the exchange stage, and compares its fingerprint before and after partition exchange.
 
-8. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture, and lineage. Save the three account passwords first. The script deploys each file as its owner in dependency order, marks this database as a TEST environment (the write tests refuse to run anywhere else, so use a development database), grows the USERS tablespace file to 8 GB if smaller (the four sample years fill about half of it), creates the least-privilege web account `loan_app`, and finishes with a SQL test that logs in as that account. Run it once on a new database.
+8. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture. Save the three account passwords first. The script deploys each file as its owner in dependency order, marks this database as a TEST environment (the write tests refuse to run anywhere else, so use a development database), grows the USERS tablespace file to 8 GB if smaller (the four sample years fill about half of it), creates the least-privilege web account `loan_app`, and finishes with a SQL test that logs in as that account. Run it once on a new database.
 
    ```bash
    .venv/bin/python python/password_store.py set loan_oltp
@@ -90,19 +90,16 @@ Run these commands from the repository root in a bash shell. You need Docker and
    scripts/5_create_schema.sh
    ```
 
-9. Check the loaded ODS release, register and verify the source batch, then load the warehouse. HARD failures stop processing. Invalid loan references and invalid months may be excluded only after full row-level quarantine has been recorded. A later successful source reload invalidates the prior gate, so rerun `dq_ods.sql` after reloading.
+9. Check the loaded ODS release, then load the warehouse. HARD failures stop processing. Invalid loan references and invalid months may be excluded only after full row-level quarantine has been recorded. A later successful source reload invalidates the prior gate, so rerun `dq_ods.sql` after reloading.
 
    ```bash
    scripts/run_sql.sh checks/dq_ods.sql "release_id=$RELEASE"
    export LOAN_RAW_MANIFEST=../data/my_manifest.csv
    RUN_ID=$(.venv/bin/python python/etl_log.py start release "$RELEASE")
-   BATCH_ID=$(.venv/bin/python python/lineage_batch.py begin "$RELEASE" "$RUN_ID")
-   .venv/bin/python python/lineage_batch.py finish "$RELEASE" "$BATCH_ID"
    scripts/2_load_dw_release.sh "$RELEASE"
    .venv/bin/python python/etl_log.py end "$RUN_ID" SUCCESS
    ```
 
-   `finish` checks every file this release has in ODS against its archive in the manifest (ZIP size and SHA-256, the member inside the ZIP, the extracted text, and a row-by-row fingerprint of ODS) and only then marks the batch verified. Use the release label `R45` or `R46` for the earlier layout and `R47` for the July 2026 layout. The warehouse loader refuses to publish if ODS has a load newer than the latest verified batch. Each DWS and ADS publication is recorded in `dw_calculation` with its row count, result digest, source batch, parent calculation, and run.
 
    The warehouse loader validates and exchanges the release fact partition before recomputing summaries. If summary processing fails after exchange, the detail is already new: investigate and rerun.
 
@@ -127,7 +124,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
     scripts/run_sql.sh checks/dq_review_cdc.sql
     ```
 
-    `run_cdc_review.sql` reads cases and status changes modified since the last watermark minus a 10-minute overlap window, merges them into `dwd_review_case` and `dwd_review_case_event`, updates the SCD2 user dimension, recomputes `ads_review_case_monthly`, and records the run and its calculation in one transaction. `dq_review_cdc.sql` fails if case counts, status-change counts, current statuses, or the report total differ between OLTP and the warehouse.
+    `run_cdc_review.sql` reads cases and status changes modified since the last watermark minus a 10-minute overlap window, merges them into `dwd_review_case` and `dwd_review_case_event`, updates the SCD2 user dimension, recomputes `ads_review_case_monthly`, and records the run in one transaction. `dq_review_cdc.sql` fails if case counts, status-change counts, current statuses, or the report total differ between OLTP and the warehouse.
 
 ## End-to-end test
 
