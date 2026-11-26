@@ -1,9 +1,9 @@
 -- load_dim_servicer.sql
--- MERGE keeps existing keys and updates standardized names (SCD Type 1). Missing names use key 0. Earlier-layout OTHER SERVICERS maps to OTHER (Disclosure Changes v1.2 p.4). Uppercase names, replace ampersands with AND, remove periods, normalize punctuation and spaces.
+-- MERGE keeps existing keys and updates standardized names (SCD Type 1). Missing names use key 0. Uppercase names, replace ampersands with AND, remove periods, normalize punctuation and spaces.
 create or replace procedure load_dim_servicer(
    in_release_id in varchar2
 ) is
-   co_unknown_key constant number := 0;  
+   co_unknown_key constant number := 0;
    co_unknown_name constant varchar2(20) := '(NOT PROVIDED)';
 begin
    merge into dim_servicer t
@@ -28,10 +28,10 @@ begin
       with
 
       release_names as (
-         select servicer_name
+         select distinct servicer_name
          from ods_perf
          where release_id = in_release_id
-         )
+      )
 
       , std as (
          select

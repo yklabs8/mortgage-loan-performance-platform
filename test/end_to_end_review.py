@@ -6,7 +6,7 @@ Requires: candidates published for the month (python/candidate_import.py); demo 
 (scripts/11_set_demo_passwords.sh); the application started with scripts/12_run_app.sh.
 Steps, each through the real login, CSRF token, and least-privilege web account: the analyst opens a case on one published candidate,
 the manager assigns it to the analyst, the analyst adds a note, the manager escalates it and then closes it.
-Prints the case ID; the database must show it CLOSED and still pinned to the evidence it was opened with.
+Prints the case ID; the database must show it CLOSED and reads its evidence through its candidate.
 """
 
 import http.cookiejar
@@ -111,7 +111,7 @@ def main(base, month):
         )
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
-            "select current_status, evidence_id from risk_review_case where case_id=:c",
+            "select c.current_status, e.evidence_id from risk_review_case c join review_evidence e on e.candidate_id=c.candidate_id where c.case_id=:c",
             c=case_id,
         )
         status, pinned = cur.fetchone()
@@ -125,7 +125,7 @@ def main(base, month):
             f"Case {case_id}: status {status}, evidence {pinned} (expected CLOSED, {evidence_id})"
         )
     print(
-        f"Case {case_id} for candidate {candidate_id}: {path}; pinned evidence {pinned}"
+        f"Case {case_id} for candidate {candidate_id}: {path}; candidate evidence {pinned}"
     )
     return case_id
 

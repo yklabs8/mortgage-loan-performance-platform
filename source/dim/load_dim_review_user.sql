@@ -18,7 +18,9 @@ create or replace procedure load_dim_review_user(
    l_from dim_review_user.valid_from%type;
 begin
    if in_observed_at is null then
-      raise_application_error(-20046, 'User dimension observation time must not be empty');
+      raise_application_error(
+         -20046, 'User dimension observation time must not be empty'
+      );
    end if;
 
    for e in (
@@ -64,7 +66,10 @@ begin
 
          if e.event_at <= l_from then
             raise_application_error(
-               -20047, 'User event is earlier than the synced version; check transaction commit order: ' || e.user_id
+               -20047
+               , 'User event is earlier than the synced version; '
+               || 'check transaction commit order: '
+               || e.user_id
             );
          end if;
          if l_username != e.username

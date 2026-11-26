@@ -1,7 +1,7 @@
 """Create a dedicated TEST candidate, then run the privilege assertions as loan_app; finally clean only this run's candidate.
 
 Usage: .venv/bin/python python/check_app_privileges.py. Called by the web account creation script.
-Does not call the reference generation procedure and opens no case; the privilege SQL rolls back its own business writes.
+The privilege SQL rolls back its own business writes.
 """
 
 import os

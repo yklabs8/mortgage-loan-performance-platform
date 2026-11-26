@@ -168,7 +168,10 @@ begin
       raise_application_error(
          -20001
          , 'Invalid ads_dlq_transition_monthly results: ' || in_release_id
-         || ' total ' || l_release_rows || ' rows, including negative counts ' || l_negative
+         || ' total '
+         || l_release_rows
+         || ' rows, including negative counts '
+         || l_negative
          || ' rows, transition total ' || l_transition_total
          || ', adjacent fact months ' || l_expected_total
       );

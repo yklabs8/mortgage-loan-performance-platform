@@ -18,7 +18,9 @@ begin
          where ev.case_id = drc.case_id and ev.to_status = 'CLOSED'
       );
    if l_missing_close > 0 then
-      raise_application_error(-20081, 'A closed case is missing its close status event');
+      raise_application_error(
+         -20081, 'A closed case is missing its close status event'
+      );
    end if;
 
    delete from ads_review_case_monthly;

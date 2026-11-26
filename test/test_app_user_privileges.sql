@@ -56,7 +56,7 @@ begin
          'declare n varchar2(4000); begin candidate_publish.stage_month('
          || '''R47'', date ''2020-06-01'', ''DLQ60_ENTRY'', n); end;'
       ) = -6550
-      , 'The web account cannot run the candidate reference procedure'
+      , 'The web account cannot run the candidate publication procedure'
    );
    check_true(
       try_sql('select count(*) from loan_dw.dim_loan') = -942
@@ -97,7 +97,9 @@ begin
    where case_id = l_case;
    select current_status into l_state from risk_review_case
    where case_id = l_case;
-   check_true(l_state = 'ASSIGNED', 'Can update case status and the acting user');
+   check_true(
+      l_state = 'ASSIGNED', 'Can update case status and the acting user'
+   );
    check_true(
       try_sql('update risk_review_case set candidate_id = candidate_id')
       in (-41900, -1031)
@@ -125,7 +127,9 @@ begin
    into l_count
    from session_privs
    where privilege = 'DROP ANY TABLE';
-   check_true(l_count = 0, 'No DROP ANY TABLE, so the case table cannot be dropped');
+   check_true(
+      l_count = 0, 'No DROP ANY TABLE, so the case table cannot be dropped'
+   );
    -- Insert/update/delete on readable but not writable tables: from Oracle 23ai the more specific ORA-41900 (missing DELETE / UPDATE privilege) is raised,
    -- earlier versions raise ORA-01031; both count as "blocked"
    check_true(
@@ -142,7 +146,8 @@ begin
       , 'Cannot change a user name (ORA-41900)'
    );
    check_true(
-      try_sql('select count(*) from ods_perf') = -942, 'Cannot see ODS (ORA-00942)'
+      try_sql('select count(*) from ods_perf') = -942
+      , 'Cannot see ODS (ORA-00942)'
    );
    check_true(
       try_sql('select count(*) from ads_review_case_monthly') = -942

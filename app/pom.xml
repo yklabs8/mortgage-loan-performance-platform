@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Name: pom.xml (review web application)
-  Purpose: Spring Boot 4.1.1 + Spring MVC + Thymeleaf pages + Spring Security login and role-based authorization + parameterized JDBC writes to OLTP; candidates keep the review_api reference implementation
+  Purpose: Spring Boot 4.1.1 + Spring MVC + Thymeleaf pages + Spring Security login and role-based authorization + parameterized JDBC writes to OLTP; candidates are published by candidate_publish
   Dependency names follow start.spring.io (Spring Boot 4 splits the starters, and tests are split by module too); Java 17
   Called by: scripts/12_run_app.sh (run and test)
 -->

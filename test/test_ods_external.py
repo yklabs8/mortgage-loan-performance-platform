@@ -324,3 +324,20 @@ class ExternalLayoutTest(unittest.TestCase):
                         check=True,
                         capture_output=True,
                     )
+
+
+class ServicerDimensionTest(unittest.TestCase):
+    def test_repeated_source_name_maps_to_one_dimension_row(self):
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "select count(*) from ods_perf where release_id='R47' and servicer_name='OTHER'"
+            )
+            self.assertGreater(cur.fetchone()[0], 1)
+            try:
+                cur.callproc("load_dim_servicer", ["R47"])
+                cur.execute(
+                    "select count(*) from dim_servicer where servicer_name='OTHER'"
+                )
+                self.assertEqual(cur.fetchone()[0], 1)
+            finally:
+                conn.rollback()

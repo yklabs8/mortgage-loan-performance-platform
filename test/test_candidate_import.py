@@ -21,6 +21,9 @@ class CandidateImportSchemaTest(unittest.TestCase):
         import candidate_import
 
         with candidate_import.connection() as conn, conn.cursor() as cur:
+            from database_target import require_test
+
+            require_test(conn)
             for name in candidate_import.BUSINESS_TABLES + [
                 "review_candidate_delivery"
             ]:
@@ -174,6 +177,28 @@ class CandidatePublicationTest(unittest.TestCase):
             [len(before[k]) for k in ["candidate", "evidence", "month"]], [1, 1, 1]
         )
 
+    def test_existing_candidate_rejects_different_evidence(self):
+        self.publish()
+        before = self.snapshot()
+        with self.assertRaisesRegex(ValueError, "different evidence"):
+            self.publish(amount="42")
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.status(self.deliveries[-1])[0], "FAILED")
+
+    def test_same_delivery_id_rejects_different_manifest(self):
+        delivery = self.publish()
+        before = self.snapshot()
+        with self.p.connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                "update review_candidate_delivery set manifest_sha256=:h where delivery_id=:d",
+                h="0" * 64,
+                d=bytes.fromhex(delivery),
+            )
+            conn.commit()
+        with self.assertRaisesRegex(ValueError, "Same delivery ID"):
+            self.publish()
+        self.assertEqual(self.snapshot(), before)
+
     def test_month_merge_failure_rolls_back_everything_and_retry(self):
         before = self.snapshot()
 
@@ -206,11 +231,11 @@ class CandidatePublicationTest(unittest.TestCase):
         self.assertEqual(self.status(self.deliveries[-1]), ("PUBLISHED", None))
         self.assertTrue(all(not v for v in self.snapshot().values()))
 
-    def test_existing_reference_candidate_keeps_identity_and_business_fields(self):
+    def test_existing_candidate_keeps_identity_and_business_fields(self):
         with self.p.connection() as conn, conn.cursor() as cur:
             rule = self.p.select_rule(cur, MONTH)
             cur.execute(
-                "insert into review_candidate (rule_version_id,data_source,loan_identifier,reporting_month,delinquency_status,source_release_id) values (:r,'FRE',:l,date '2020-06-01','03','R46')",
+                "insert into review_candidate (rule_version_id,data_source,loan_identifier,reporting_month,delinquency_status,source_release_id) values (:r,'FRE',:l,date '2020-06-01','03','R47')",
                 r=rule["rule_version_id"],
                 l=self.loan,
             )
@@ -371,8 +396,43 @@ class CandidateSelectionTest(unittest.TestCase):
         self.assertEqual(self.p.boundary(), before)
 
 
-def setUpModule():
-    """Before any fixture or failure cleanup in this module, verify the real database environment."""
-    from db import connect_test_database
+class CandidateValidationTest(unittest.TestCase):
+    """Validate manifest boundaries without contacting a database."""
 
-    connect_test_database().close()
+    def test_reporting_month_requires_first_day(self):
+        import candidate_import as p
+
+        self.assertEqual(p.first_of_month("2020-06-01").isoformat(), MONTH)
+        for month in ["2020-06-02", "2020-13-01", "2020-6-1"]:
+            with self.subTest(month=month), self.assertRaises(ValueError):
+                p.first_of_month(month)
+
+    def test_decimal_canonicalization_is_exact(self):
+        import candidate_import as p
+
+        self.assertEqual(p.canonical(Decimal("123456789012.345")), "123456789012.345")
+        self.assertEqual(p.canonical(None), "")
+        self.assertEqual(p.canonical(datetime.fromisoformat(MONTH)), MONTH)
+
+    def test_empty_delivery_rejects_changed_scope_counts_and_digest(self):
+        import candidate_import as p
+
+        rows = {name: [] for name in p.CANDIDATE_COLUMNS}
+        manifest = {
+            "schema_version": 3,
+            "product": "REVIEW_CANDIDATES",
+            "release": RELEASE,
+            "reporting_month": MONTH,
+            "rule": {},
+            "rows": {name: 0 for name in rows},
+            "source_years": [],
+            "content_sha256": p.delivery_digest([]),
+        }
+        p.check_stage(rows, manifest, RELEASE, MONTH)
+        for field, value in [
+            ("release", "R99"),
+            ("content_sha256", "0" * 64),
+            ("rows", {name: 1 for name in rows}),
+        ]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                p.check_stage(rows, dict(manifest, **{field: value}), RELEASE, MONTH)

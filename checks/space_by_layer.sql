@@ -4,16 +4,13 @@
 -- Requires: nothing besides the account's own objects; read-only
 -- Called by: scripts/run_end_to_end.sh, and by hand after a load
 
-set pagesize 100
-column layer_name heading LAYER format a12
-column mib format 999,990.0
 
 with
 
 owner_table as (
    select
       s.bytes
-      , coalesce(i.table_name, l.table_name, s.segment_name) as table_name
+      , coalesce(i.table_name, l.table_name, s.segment_name) as object_table
    from user_segments s
    left join user_indexes i
       on s.segment_name = i.index_name
@@ -25,14 +22,16 @@ owner_table as (
    select
       bytes
       , case
-         when table_name like 'ODS\_%' escape '\' then 'ODS'
-         when table_name like 'DIM\_%' escape '\' then 'DIM'
-         when table_name like 'DWD\_%' escape '\' then 'DWD'
-         when table_name like 'DWS\_%' escape '\' then 'DWS'
-         when table_name like 'ADS\_%' escape '\' then 'ADS'
-         when table_name like 'DQ\_%' escape '\' then 'QUALITY'
-         when table_name like 'REVIEW\_%' escape '\' or table_name like 'RISK\_%' escape '\'
-            or table_name like 'CASE\_%' escape '\' then 'REVIEW'
+         when object_table like 'ODS\_%' escape '\' then 'ODS'
+         when object_table like 'DIM\_%' escape '\' then 'DIM'
+         when object_table like 'DWD\_%' escape '\' then 'DWD'
+         when object_table like 'DWS\_%' escape '\' then 'DWS'
+         when object_table like 'ADS\_%' escape '\' then 'ADS'
+         when object_table like 'DQ\_%' escape '\' then 'QUALITY'
+         when
+            object_table like 'REVIEW\_%' escape '\'
+            or object_table like 'RISK\_%' escape '\'
+            or object_table like 'CASE\_%' escape '\' then 'REVIEW'
          else 'OTHER'
       end as layer
    from owner_table
@@ -42,5 +41,5 @@ select
    case when grouping(layer) = 1 then 'TOTAL' else layer end as layer_name
    , round(sum(bytes) / 1048576, 1) as mib
 from by_layer
-group by rollup(layer)
+group by rollup (layer)
 order by grouping(layer), layer;

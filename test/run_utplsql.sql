@@ -6,10 +6,14 @@
 
 begin
    if not ut_runner.is_suite(user, upper('&suite_name')) then
-      raise_application_error(-20071, 'utPLSQL suite not found: ' || '&suite_name');
+      raise_application_error(
+         -20071, 'utPLSQL suite not found: ' || '&suite_name'
+      );
    end if;
    if not ut_runner.is_test(user, upper('&suite_name'), 'RUN_CASE') then
-      raise_application_error(-20072, 'The suite has no RUN_CASE test: ' || '&suite_name');
+      raise_application_error(
+         -20072, 'The suite has no RUN_CASE test: ' || '&suite_name'
+      );
    end if;
    ut_runner.run(
       ut_varchar2_list(upper('&suite_name'))

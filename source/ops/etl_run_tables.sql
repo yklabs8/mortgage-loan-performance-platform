@@ -42,14 +42,14 @@ create table etl_run_step (
 comment on table etl_run is 'Operations: one row per pipeline run';
 comment on column etl_run.run_id is 'Run ID';
 comment on column etl_run.pipeline is 'Pipeline name, for example release (from raw files to reports)';
-comment on column etl_run.run_args is 'Arguments, for example "R45 R46"; resuming finds the previous run with the same arguments';
+comment on column etl_run.run_args is 'Arguments, for example "R47"; resuming finds the previous run with the same arguments';
 comment on column etl_run.status is 'RUNNING (stays here if the process is killed) / SUCCESS / FAILED';
 comment on column etl_run.started_at is 'Start time';
 comment on column etl_run.ended_at is 'End time';
 comment on table etl_run_step is 'Operations: one row per pipeline step';
 comment on column etl_run_step.run_id is 'Run this step belongs to';
 comment on column etl_run_step.step_no is 'Step number (from 1, in execution order)';
-comment on column etl_run_step.step_name is 'Step name such as R45:load_ods (release:step); used to choose the step to start from';
+comment on column etl_run_step.step_name is 'Step name such as R47:load_ods (release:step); used to choose the step to start from';
 comment on column etl_run_step.status is 'RUNNING / SUCCESS / FAILED / SKIPPED (skipped by a restart point or not applicable to this release)';
 comment on column etl_run_step.started_at is 'Start time';
 comment on column etl_run_step.ended_at is 'End time';

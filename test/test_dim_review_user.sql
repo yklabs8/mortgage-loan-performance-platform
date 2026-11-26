@@ -50,7 +50,8 @@ create or replace package body test_dim_review_user as
       where user_id = l_user_id;
       check_true(
          l_new_rows = l_old_rows and l_current_rows = 1
-         , 'Rerunning the same user snapshot adds no version, and there is only one current version'
+         , 'Rerunning the same user snapshot adds no'
+         || ' version, and there is only one current version'
       );
 
       select role_list into l_asof_role
@@ -59,7 +60,10 @@ create or replace package body test_dim_review_user as
          user_id = l_user_id
          and l_from >= valid_from
          and (l_from < valid_to or valid_to is null);
-      check_true(l_asof_role = l_role, 'Reading by observation time returns the role at that time');
+      check_true(
+         l_asof_role = l_role
+         , 'Reading by observation time returns the role at that time'
+      );
       rollback;
    end run_case;
 end test_dim_review_user;

@@ -163,8 +163,8 @@ public class ReviewRepository {
     public Long caseEvidence(long id) {
         return jdbc.sql("""
             select e.evidence_id from risk_review_case rc
-            left join review_evidence e on e.candidate_id=rc.candidate_id where rc.case_id=:id
-            """).param("id", id).query(Long.class).single();
+            inner join review_evidence e on e.candidate_id=rc.candidate_id where rc.case_id=:id
+            """).param("id", id).query(Long.class).optional().orElse(null);
     }
 
     public record Evidence(long evidenceId, String deliveryId, String contentSha256,

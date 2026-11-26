@@ -19,8 +19,12 @@ begin
             end if;
    end;
    if not l_denied then
-      raise_application_error(-20161, 'The warehouse can still update OLTP user events');
+      raise_application_error(
+         -20161, 'The warehouse can still update OLTP user events'
+      );
    end if;
-   dbms_output.put_line('The warehouse can read events but cannot update OLTP events');
+   dbms_output.put_line(
+      'The warehouse can read events but cannot update OLTP events'
+   );
 end;
 /

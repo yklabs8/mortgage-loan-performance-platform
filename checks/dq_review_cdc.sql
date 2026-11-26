@@ -39,7 +39,10 @@ begin
 
    dbms_output.put_line(
       'Cases: OLTP ' || l_oltp_cases || ', warehouse ' || l_dw_cases
-      || '; status changes: OLTP ' || l_oltp_events || ', warehouse ' || l_dw_events
+      || '; status changes: OLTP '
+      || l_oltp_events
+      || ', warehouse '
+      || l_dw_events
       || '; cases with different current status ' || l_status_diff
       || '; cases in the monthly report ' || l_ads_cases
    );
@@ -49,7 +52,10 @@ begin
    or l_status_diff > 0
    or l_ads_cases != l_dw_cases
    then
-      raise_application_error(-20043, 'Review system and warehouse disagree (run cdc_review once first?)');
+      raise_application_error(
+         -20043
+         , 'Review system and warehouse disagree (run cdc_review once first?)'
+      );
    end if;
 end;
 /

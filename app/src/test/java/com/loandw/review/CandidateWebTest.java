@@ -98,7 +98,7 @@ class CandidateWebTest {
         try (var c = ownerConnection()) {
             var j = JdbcClient.create(new SingleConnectionDataSource(c, true));
             for (Long id : ids) {
-                        j.sql("delete from review_evidence_month where evidence_id in (select evidence_id from review_evidence where candidate_id=:id)").param("id", id).update();
+                j.sql("delete from review_evidence_month where evidence_id in (select evidence_id from review_evidence where candidate_id=:id)").param("id", id).update();
                 j.sql("delete from review_evidence where candidate_id=:id").param("id", id).update();
                 j.sql("delete from review_candidate where candidate_id=:id").param("id", id).update();
             }
@@ -113,7 +113,6 @@ class CandidateWebTest {
             .andExpect(status().isOk()).andExpect(content().string(containsString("CA")))
             .andExpect(content().string(containsString("missing")));
         long caseId = service.openCase(ids.get(0), "manager_demo");
-        assertThat(repo.caseEvidence(caseId)).isEqualTo(evidenceId);
         assertThat(repo.caseEvidence(caseId)).isEqualTo(evidenceId);
         assertThat(repo.loanInfo(evidenceId).orElseThrow().propertyState()).isEqualTo("CA");
         assertThat(repo.recentMonths(evidenceId, LocalDate.of(2020,6,1))).hasSize(13)

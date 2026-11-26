@@ -4,9 +4,6 @@
 -- Requires: run_cdc_review.sql has run after the review walk-through; dq_review_cdc.sql has already reconciled the totals with OLTP
 -- Called by: scripts/run_end_to_end.sh
 
-set pagesize 100
-column rule_code format a14
-column current_status format a12
 
 select
    opened_month
@@ -27,8 +24,12 @@ begin
    from ads_review_case_monthly
    where current_status = 'CLOSED' and escalated_count > 0;
    if l_closed = 0 then
-      raise_application_error(-20044, 'The monthly review report has no escalated and closed case');
+      raise_application_error(
+         -20044, 'The monthly review report has no escalated and closed case'
+      );
    end if;
-   dbms_output.put_line('Monthly review report: ' || l_closed || ' escalated and closed case(s)');
+   dbms_output.put_line(
+      'Monthly review report: ' || l_closed || ' escalated and closed case(s)'
+   );
 end;
 /

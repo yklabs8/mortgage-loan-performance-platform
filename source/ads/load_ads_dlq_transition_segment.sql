@@ -88,7 +88,10 @@ begin
       where t.release_id = in_release_id  -- noqa: RF02,RF03
    );
    if l_bad > 0 then
-      raise_application_error(-20048, 'Segment transition totals differ from the original transition table');
+      raise_application_error(
+         -20048
+         , 'Segment transition totals differ from the original transition table'
+      );
    end if;
 end load_ads_dlq_transition_segment;
 /

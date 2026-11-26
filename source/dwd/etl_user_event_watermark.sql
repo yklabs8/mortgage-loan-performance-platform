@@ -6,6 +6,6 @@ create table etl_user_event_watermark (
    , constraint etl_user_event_watermark_pk primary key (event_id)
 );
 
-comment on table etl_user_event_watermark is 'User events already synced into the warehouse; recorded one ID at a time so late commits are not missed';
+comment on table etl_user_event_watermark is 'User events already synced into the warehouse; recorded one ID at a time so late commits are not missed';  -- noqa: LT05
 comment on column etl_user_event_watermark.event_id is 'Synced OLTP event ID';
-comment on column etl_user_event_watermark.applied_at is 'When the event reached the warehouse dimension';
+comment on column etl_user_event_watermark.applied_at is 'When the event reached the warehouse dimension';  -- noqa: LT05

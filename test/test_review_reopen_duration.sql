@@ -73,7 +73,9 @@ begin
       and data_source = 'FRE'
       and current_status = 'CLOSED';
    if l_days != 3 or l_reopened != 1 then
-      raise_application_error(-20080, 'First close should be 3 days and the reopen flag 1');
+      raise_application_error(
+         -20080, 'First close should be 3 days and the reopen flag 1'
+      );
    end if;
    rollback;
    exception

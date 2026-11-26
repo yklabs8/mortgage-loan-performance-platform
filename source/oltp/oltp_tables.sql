@@ -97,7 +97,6 @@ create table review_rule_version (
 );
 
 
-
 create table review_candidate (
    candidate_id number generated always as identity
    , rule_version_id number not null

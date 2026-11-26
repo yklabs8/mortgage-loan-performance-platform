@@ -55,9 +55,9 @@ begin
       load_dim_servicer(in_release_id);
       if l_published_rows = 0 then
          for r in (
-            select source_file from ods_perf
+            select distinct source_file from ods_perf
             where release_id = in_release_id
-            ) loop
+         ) loop
             load_dwd_loan_monthly_perf(in_release_id, r.source_file);
             commit;
          end loop;
@@ -68,7 +68,7 @@ begin
             select count(*) as source_rows
             from ods_perf
             where release_id = in_release_id
-            ) source_totals;
+         ) source_totals;
          select count(*) into l_quarantined_rows
          from dq_ods_quarantine_keys
          where release_id = in_release_id;
@@ -98,16 +98,16 @@ begin
       || ' including indexes without validation';
 
    begin
-         load_dws_perf_loan_td(in_release_id);
-         load_dws_mod_loan_td(in_release_id);
-         load_ads_vintage_dlq60_curve(in_release_id);
-         load_ads_dlq_transition_monthly(in_release_id);
-         load_ads_modification_outcome(in_release_id);
-         load_ads_dlq_transition_segment(in_release_id);
-         load_ads_final_outcome_segment(in_release_id);
-         load_ads_cure_redefault_segment(in_release_id);
-         load_ads_vintage_dlq60_segment(in_release_id);
-         load_ads_modification_segment(in_release_id);
+      load_dws_perf_loan_td(in_release_id);
+      load_dws_mod_loan_td(in_release_id);
+      load_ads_vintage_dlq60_curve(in_release_id);
+      load_ads_dlq_transition_monthly(in_release_id);
+      load_ads_modification_outcome(in_release_id);
+      load_ads_dlq_transition_segment(in_release_id);
+      load_ads_final_outcome_segment(in_release_id);
+      load_ads_cure_redefault_segment(in_release_id);
+      load_ads_vintage_dlq60_segment(in_release_id);
+      load_ads_modification_segment(in_release_id);
       commit;
       exception
          when others then

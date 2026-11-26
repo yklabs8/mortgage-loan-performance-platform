@@ -79,33 +79,54 @@ create or replace package body test_review_cdc as
 
       -- Setup: choose candidates and open two cases (direct DML only builds fixtures; the business interface that moved to Java is not called)
       insert into loan_oltp.review_candidate (
-         rule_version_id, data_source, loan_identifier, reporting_month,
-         delinquency_status, source_release_id, candidate_source
+         rule_version_id, data_source, loan_identifier, reporting_month
+         , delinquency_status, source_release_id, candidate_source
       )
       with rule as (
-         select v.rule_version_id, v.min_delinquency_status
+         select
+            v.rule_version_id
+            , v.min_delinquency_status
          from loan_oltp.review_rule_version v
-         inner join loan_oltp.review_rule r on r.rule_id=v.rule_id
-         where r.rule_code='DLQ60_ENTRY' and r.is_active='Y'
-            and v.effective_from<=date '2020-06-01'
+         inner join loan_oltp.review_rule r on v.rule_id = r.rule_id
+         where
+            r.rule_code = 'DLQ60_ENTRY' and r.is_active = 'Y'
+            and v.effective_from <= date '2020-06-01'
          order by v.effective_from desc, v.version_no desc
          fetch first 1 row only
       )
-      select r.rule_version_id, p.data_source, p.loan_identifier,
-         p.monthly_reporting_period, p.current_loan_delinquency_status,
-         p.release_id, 'TEST'
+
+      select
+         r.rule_version_id
+         , p.data_source
+         , p.loan_identifier
+         , p.monthly_reporting_period
+         , p.current_loan_delinquency_status
+         , p.release_id
+         , 'TEST' as candidate_source
       from loan_dw.dwd_loan_monthly_perf p
       cross join rule r
       left join loan_dw.dwd_loan_monthly_perf prev
-         on prev.release_id=p.release_id and prev.loan_identifier=p.loan_identifier
-            and prev.monthly_reporting_period=add_months(p.monthly_reporting_period,-1)
-      where p.release_id='R47' and p.monthly_reporting_period=date '2020-06-01'
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)>=r.min_delinquency_status
-         and coalesce(loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status),0)<r.min_delinquency_status
+         on
+            p.release_id = prev.release_id
+            and p.loan_identifier = prev.loan_identifier
+            and prev.monthly_reporting_period
+            = add_months(p.monthly_reporting_period, -1)
+      where
+         p.release_id = 'R47' and p.monthly_reporting_period = date '2020-06-01'
+         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+         >= r.min_delinquency_status
+         and coalesce(
+            loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status)
+            , 0
+         )
+         < r.min_delinquency_status
          and not exists (
             select 1 from loan_oltp.review_candidate c
-            where c.rule_version_id=r.rule_version_id and c.data_source=p.data_source
-               and c.loan_identifier=p.loan_identifier and c.reporting_month=p.monthly_reporting_period
+            where
+               c.rule_version_id = r.rule_version_id
+               and c.data_source = p.data_source
+               and c.loan_identifier = p.loan_identifier
+               and c.reporting_month = p.monthly_reporting_period
          );
       l_created := sql%rowcount;
       select min(candidate_id)
@@ -147,7 +168,9 @@ create or replace package body test_review_cdc as
       into l_rows
       from loan_dw.dwd_review_case
       where case_id in (l_case1, l_case2);
-      check_true(l_rows = 2, 'First extraction: both new cases reached the warehouse');
+      check_true(
+         l_rows = 2, 'First extraction: both new cases reached the warehouse'
+      );
       with latest_runs as (
          select
             extracted_rows
@@ -166,7 +189,11 @@ create or replace package body test_review_cdc as
          rn = 1
          and staged_rows = extracted_rows
          and loaded_rows = extracted_rows;
-      check_true(l_rows = 2, 'Both CDC paths recorded extraction, input, and landed key counts that agree');
+      check_true(
+         l_rows = 2
+         , 'Both CDC paths recorded extraction, input, and'
+         || ' landed key counts that agree'
+      );
 
       -- 1. Change only case 2 (assign) with a 0-minute overlap window: only it is extracted
       insert into loan_oltp.case_assignment (
@@ -185,7 +212,10 @@ create or replace package body test_review_cdc as
       where case_id = l_case2;
       check_true(
          l_extracted = 1 and l_status = 'ASSIGNED' and l_assigned_at is not null
-         , 'Changed one case, the next run extracted ' || l_extracted || ', warehouse status is now ' || l_status
+         , 'Changed one case, the next run extracted '
+         || l_extracted
+         || ', warehouse status is now '
+         || l_status
       );
 
       -- 2. 10-minute overlap window: both cases are in the window and re-read, but not duplicated in the warehouse
@@ -197,13 +227,20 @@ create or replace package body test_review_cdc as
       where case_id in (l_case1, l_case2);
       check_true(
          l_extracted >= 2 and l_rows = 2
-         , 'Re-read ' || l_extracted || ' cases in the overlap window; the warehouse still has only 2 rows'
+         , 'Re-read '
+         || l_extracted
+         || ' cases in the overlap window; the warehouse still has only 2 rows'
       );
       select count(*)
       into l_rows
       from loan_dw.dwd_review_case_event
       where case_id in (l_case1, l_case2);
-      check_true(l_rows = 3, 'No duplicated status changes: ' || l_rows || ' rows (2 openings + 1 assignment)');
+      check_true(
+         l_rows = 3
+         , 'No duplicated status changes: '
+         || l_rows
+         || ' rows (2 openings + 1 assignment)'
+      );
 
       -- 3. Late commit: two status history rows with the same timestamp, both earlier than the previous extraction (simulating rows uncommitted then and committed now)
       select watermark_ts
@@ -228,12 +265,14 @@ create or replace package body test_review_cdc as
       loan_dw.cdc_review(0);
       check_true(
          not event_in_dw(l_late_event_a)
-         , '0-minute overlap window: the late-committed change was missed (the problem is real)'
+         , '0-minute overlap window: the late-committed'
+         || ' change was missed (the problem is real)'
       );
       loan_dw.cdc_review(10);
       check_true(
          event_in_dw(l_late_event_a) and event_in_dw(l_late_event_b)
-         , '10-minute overlap window: both late-committed rows (same timestamp) were read'
+         , '10-minute overlap window: both late-committed'
+         || ' rows (same timestamp) were read'
       );
 
       -- A reopen crosses the OLTP -> CDC boundary: the snapshot clears the close time and the events stay complete.
@@ -265,7 +304,11 @@ create or replace package body test_review_cdc as
       select count(*) into l_rows
       from loan_dw.dwd_review_case
       where case_id = l_case2 and closed_at is null and was_reopened = 'Y';
-      check_true(l_status = 'IN_REVIEW' and l_rows = 1, 'After reopening, warehouse status, close time, and reopen flag are in sync');
+      check_true(
+         l_status = 'IN_REVIEW' and l_rows = 1
+         , 'After reopening, warehouse status, close time,'
+         || ' and reopen flag are in sync'
+      );
       select count(*) into l_rows
       from loan_dw.dwd_review_case_event
       where

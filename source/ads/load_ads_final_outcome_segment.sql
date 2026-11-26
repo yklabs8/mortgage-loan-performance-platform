@@ -20,7 +20,9 @@ begin
       and p.zero_balance_code is not null
       and z.exit_state is null;
    if l_bad > 0 then
-      raise_application_error(-20049, 'Unmapped zero-balance code in final outcomes');
+      raise_application_error(
+         -20049, 'Unmapped zero-balance code in final outcomes'
+      );
    end if;
 
    delete from ads_final_outcome_segment

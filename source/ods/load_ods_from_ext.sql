@@ -31,7 +31,9 @@ begin
    from user_external_tables
    where table_name = upper('ext_' || l_table);
    if l_external_count != 1 then
-      raise_application_error(-20021, 'No matching external table: ' || in_table);
+      raise_application_error(
+         -20021, 'No matching external table: ' || in_table
+      );
    end if;
    if not regexp_like(in_file_name, '^[A-Za-z0-9_.]+$') then
       raise_application_error(-20022, 'Invalid filename: ' || in_file_name);
@@ -85,7 +87,11 @@ begin
    if l_bad_rows > 0 then
       raise_application_error(
          -20025
-         , in_file_name || ' has ' || l_bad_rows || ' rows with column count other than ' || l_column_count
+         , in_file_name
+         || ' has '
+         || l_bad_rows
+         || ' rows with column count other than '
+         || l_column_count
          || '; nothing loaded'
       );
    end if;
@@ -95,7 +101,11 @@ begin
          'select count(*) from ' || dbms_assert.simple_sql_name(l_stage)
          into l_stage_rows;
       if l_stage_rows != 0 then
-         raise_application_error(-20027, 'Stage is not empty; inspect the previous exchange before retrying');
+         raise_application_error(
+            -20027
+            , 'Stage is not empty; inspect the previous exchange'
+            || ' before retrying'
+         );
       end if;
       execute immediate
          'insert into ' || dbms_assert.simple_sql_name(l_stage)
@@ -123,7 +133,11 @@ begin
    if l_inserted != l_file_rows then
       raise_application_error(
          -20026
-         , 'File ' || l_file_rows || ' rows, inserted ' || l_inserted || ' rows; mismatch, rolled back'
+         , 'File '
+         || l_file_rows
+         || ' rows, inserted '
+         || l_inserted
+         || ' rows; mismatch, rolled back'
       );
    end if;
    if l_partitioned = 'YES' then
@@ -132,7 +146,9 @@ begin
       ods_exchange_file(l_table, in_release_id, in_file_name, l_stage_hash);
       dbms_output.put_line(
          l_table || ' ' || in_release_id || ' ' || in_file_name
-         || ': external table loaded ' || l_inserted || ' rows; partition exchange complete'
+         || ': external table loaded '
+         || l_inserted
+         || ' rows; partition exchange complete'
       );
    else
       insert into ods_load_event (release_id, source_table, source_file)
@@ -141,7 +157,10 @@ begin
       dbms_output.put_line(
          l_table || ' ' || in_release_id || ' ' || in_file_name
          || ': removed old rows ' || l_deleted || ' rows; file '
-         || l_file_rows || ' rows, loaded ' || l_inserted || ' rows; counts match'
+         || l_file_rows
+         || ' rows, loaded '
+         || l_inserted
+         || ' rows; counts match'
       );
    end if;
    exception

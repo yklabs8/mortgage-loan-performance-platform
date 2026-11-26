@@ -74,7 +74,9 @@ create or replace procedure cdc_review(
    end record_run;
 begin
    if in_overlap_minutes is null or in_overlap_minutes < 0 then
-      raise_application_error(-20041, 'Overlap window must not be empty or negative');
+      raise_application_error(
+         -20041, 'Overlap window must not be empty or negative'
+      );
    end if;
 
    -- 1. Full sync of the dimensions (all small)
@@ -294,7 +296,8 @@ begin
       raise_application_error(
          -20042
          , 'Case mismatch: ' || l_changed_cases || ' changed, '
-         || l_merged_cases || ' written to the warehouse (missing in the rule or loan dimension?)'
+         || l_merged_cases
+         || ' written to the warehouse (missing in the rule or loan dimension?)'
       );
    end if;
    record_run(
@@ -356,7 +359,10 @@ begin
    cross join win w
    where h.changed_at > w.from_ts and h.changed_at <= w.to_ts;
    if l_event_loaded != l_event_rows then
-      raise_application_error(-20044, 'Some extracted CDC status events were not written to the warehouse');
+      raise_application_error(
+         -20044
+         , 'Some extracted CDC status events were not written to the warehouse'
+      );
    end if;
    record_run(
       'REVIEW_CASE_EVENT', l_event_from, l_event_rows

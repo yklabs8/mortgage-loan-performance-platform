@@ -57,33 +57,54 @@ create or replace package body test_ads_review_case_monthly as
       where username = 'manager_demo';
 
       insert into loan_oltp.review_candidate (
-         rule_version_id, data_source, loan_identifier, reporting_month,
-         delinquency_status, source_release_id, candidate_source
+         rule_version_id, data_source, loan_identifier, reporting_month
+         , delinquency_status, source_release_id, candidate_source
       )
       with rule as (
-         select v.rule_version_id, v.min_delinquency_status
+         select
+            v.rule_version_id
+            , v.min_delinquency_status
          from loan_oltp.review_rule_version v
-         inner join loan_oltp.review_rule r on r.rule_id=v.rule_id
-         where r.rule_code='DLQ60_ENTRY' and r.is_active='Y'
-            and v.effective_from<=date '2020-06-01'
+         inner join loan_oltp.review_rule r on v.rule_id = r.rule_id
+         where
+            r.rule_code = 'DLQ60_ENTRY' and r.is_active = 'Y'
+            and v.effective_from <= date '2020-06-01'
          order by v.effective_from desc, v.version_no desc
          fetch first 1 row only
       )
-      select r.rule_version_id, p.data_source, p.loan_identifier,
-         p.monthly_reporting_period, p.current_loan_delinquency_status,
-         p.release_id, 'TEST'
+
+      select
+         r.rule_version_id
+         , p.data_source
+         , p.loan_identifier
+         , p.monthly_reporting_period
+         , p.current_loan_delinquency_status
+         , p.release_id
+         , 'TEST' as candidate_source
       from loan_dw.dwd_loan_monthly_perf p
       cross join rule r
       left join loan_dw.dwd_loan_monthly_perf prev
-         on prev.release_id=p.release_id and prev.loan_identifier=p.loan_identifier
-            and prev.monthly_reporting_period=add_months(p.monthly_reporting_period,-1)
-      where p.release_id='R47' and p.monthly_reporting_period=date '2020-06-01'
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)>=r.min_delinquency_status
-         and coalesce(loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status),0)<r.min_delinquency_status
+         on
+            p.release_id = prev.release_id
+            and p.loan_identifier = prev.loan_identifier
+            and prev.monthly_reporting_period
+            = add_months(p.monthly_reporting_period, -1)
+      where
+         p.release_id = 'R47' and p.monthly_reporting_period = date '2020-06-01'
+         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+         >= r.min_delinquency_status
+         and coalesce(
+            loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status)
+            , 0
+         )
+         < r.min_delinquency_status
          and not exists (
             select 1 from loan_oltp.review_candidate c
-            where c.rule_version_id=r.rule_version_id and c.data_source=p.data_source
-               and c.loan_identifier=p.loan_identifier and c.reporting_month=p.monthly_reporting_period
+            where
+               c.rule_version_id = r.rule_version_id
+               and c.data_source = p.data_source
+               and c.loan_identifier = p.loan_identifier
+               and c.reporting_month = p.monthly_reporting_period
          );
       l_created := sql%rowcount;
       select min(candidate_id)
@@ -174,7 +195,10 @@ create or replace package body test_ads_review_case_monthly as
       where
          opened_month = l_month and data_source = 'FRE'
          and rule_code = 'DLQ60_ENTRY' and current_status = 'CLOSED';
-      check_true(l_closed >= 1 and l_escalated >= 1, 'The closed case is in the CLOSED row, escalated and closed');
+      check_true(
+         l_closed >= 1 and l_escalated >= 1
+         , 'The closed case is in the CLOSED row, escalated and closed'
+      );
       check_true(l_days >= 0, 'Days to close is not negative');
 
       select
@@ -186,7 +210,8 @@ create or replace package body test_ads_review_case_monthly as
          opened_month = l_month and data_source = 'FRE'
          and rule_code = 'DLQ60_ENTRY' and current_status = 'OPEN';
       check_true(
-         l_open_cases >= 1 and l_open_days = 0, 'The open case is in the OPEN row with 0 days to close'
+         l_open_cases >= 1 and l_open_days = 0
+         , 'The open case is in the OPEN row with 0 days to close'
       );
 
       select count(*)
@@ -200,7 +225,8 @@ create or replace package body test_ads_review_case_monthly as
       into l_ads_cases
       from loan_dw.ads_review_case_monthly;
       check_true(
-         l_rows_after = l_rows_before and l_ads_cases = l_dw_cases, 'Recomputing once does not double'
+         l_rows_after = l_rows_before and l_ads_cases = l_dw_cases
+         , 'Recomputing once does not double'
       );
 
       rollback;

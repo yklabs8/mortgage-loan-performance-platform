@@ -33,6 +33,6 @@ end;
 grant select on database_environment to loan_oltp;
 grant select on database_environment to loan_app;
 grant select on database_environment to loan_test;
-comment on table database_environment is 'Database environment marker; write tests are allowed only on TEST';
-comment on column database_environment.singleton_id is 'Always 1, so the table has at most one row';
+comment on table database_environment is 'Database environment marker; write tests are allowed only on TEST';  -- noqa: LT05
+comment on column database_environment.singleton_id is 'Always 1, so the table has at most one row';  -- noqa: LT05
 comment on column database_environment.environment_name is 'DEMO, TEST';

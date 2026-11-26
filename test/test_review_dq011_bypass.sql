@@ -15,38 +15,60 @@ declare
    l_bad number;
 begin
    if user != 'LOAN_TEST' then
-      raise_application_error(-20046, 'This counterexample must run as loan_test');
+      raise_application_error(
+         -20046, 'This counterexample must run as loan_test'
+      );
    end if;
    insert into loan_oltp.review_candidate (
-         rule_version_id, data_source, loan_identifier, reporting_month,
-         delinquency_status, source_release_id, candidate_source
+      rule_version_id, data_source, loan_identifier, reporting_month
+      , delinquency_status, source_release_id, candidate_source
+   )
+   with rule as (
+      select
+         v.rule_version_id
+         , v.min_delinquency_status
+      from loan_oltp.review_rule_version v
+      inner join loan_oltp.review_rule r on v.rule_id = r.rule_id
+      where
+         r.rule_code = 'DLQ60_ENTRY' and r.is_active = 'Y'
+         and v.effective_from <= date '2020-06-01'
+      order by v.effective_from desc, v.version_no desc
+      fetch first 1 row only
+   )
+
+   select
+      r.rule_version_id
+      , p.data_source
+      , p.loan_identifier
+      , p.monthly_reporting_period
+      , p.current_loan_delinquency_status
+      , p.release_id
+      , 'TEST' as candidate_source
+   from loan_dw.dwd_loan_monthly_perf p
+   cross join rule r
+   left join loan_dw.dwd_loan_monthly_perf prev
+      on
+         p.release_id = prev.release_id
+         and p.loan_identifier = prev.loan_identifier
+         and prev.monthly_reporting_period
+         = add_months(p.monthly_reporting_period, -1)
+   where
+      p.release_id = 'R47' and p.monthly_reporting_period = date '2020-06-01'
+      and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+      >= r.min_delinquency_status
+      and coalesce(
+         loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status), 0
       )
-      with rule as (
-         select v.rule_version_id, v.min_delinquency_status
-         from loan_oltp.review_rule_version v
-         inner join loan_oltp.review_rule r on r.rule_id=v.rule_id
-         where r.rule_code='DLQ60_ENTRY' and r.is_active='Y'
-            and v.effective_from<=date '2020-06-01'
-         order by v.effective_from desc, v.version_no desc
-         fetch first 1 row only
-      )
-      select r.rule_version_id, p.data_source, p.loan_identifier,
-         p.monthly_reporting_period, p.current_loan_delinquency_status,
-         p.release_id, 'TEST'
-      from loan_dw.dwd_loan_monthly_perf p
-      cross join rule r
-      left join loan_dw.dwd_loan_monthly_perf prev
-         on prev.release_id=p.release_id and prev.loan_identifier=p.loan_identifier
-            and prev.monthly_reporting_period=add_months(p.monthly_reporting_period,-1)
-      where p.release_id='R47' and p.monthly_reporting_period=date '2020-06-01'
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)>=r.min_delinquency_status
-         and coalesce(loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status),0)<r.min_delinquency_status
-         and not exists (
-            select 1 from loan_oltp.review_candidate c
-            where c.rule_version_id=r.rule_version_id and c.data_source=p.data_source
-               and c.loan_identifier=p.loan_identifier and c.reporting_month=p.monthly_reporting_period
-         );
-      l_created := sql%rowcount;
+      < r.min_delinquency_status
+      and not exists (
+         select 1 from loan_oltp.review_candidate c
+         where
+            c.rule_version_id = r.rule_version_id
+            and c.data_source = p.data_source
+            and c.loan_identifier = p.loan_identifier
+            and c.reporting_month = p.monthly_reporting_period
+      );
+   l_created := sql%rowcount;
    select min(c.candidate_id) into l_candidate
    from review_candidate c
    where exists (
@@ -65,7 +87,11 @@ begin
       and systimestamp >= valid_from
       and (systimestamp < valid_to or valid_to is null);
    if l_bad != 1 then
-      raise_application_error(-20046, 'The analyst''s current user dimension row must exist and not be a manager');
+      raise_application_error(
+         -20046
+         , 'The analyst''s current user dimension row must'
+         || ' exist and not be a manager'
+      );
    end if;
    insert into risk_review_case (
       case_number, candidate_id, opened_by_user_id, updated_by_user_id
@@ -91,9 +117,13 @@ begin
       coalesce(u.is_manager, 'N') != 'Y'
       and d.decision_id = l_decision;  -- noqa: RF02
    if l_bad != 1 then
-      raise_application_error(-20046, 'DQ011 did not find the analyst decision');
+      raise_application_error(
+         -20046, 'DQ011 did not find the analyst decision'
+      );
    end if;
-   dbms_output.put_line('DQ011 found 1 analyst decision that bypassed Java; rolled back');
+   dbms_output.put_line(
+      'DQ011 found 1 analyst decision that bypassed Java; rolled back'
+   );
    rollback;
    exception
       when others then

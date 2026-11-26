@@ -15,7 +15,7 @@ begin
          , loan_identifier
       from ods_orig
       where release_id = in_release_id
-      ) s
+   ) s
       on (
          t.data_source = s.data_source
          and t.loan_identifier = s.loan_identifier
@@ -82,7 +82,7 @@ begin
          ) as loan_durable_key
       from ods_orig
       where release_id = in_release_id
-      ) s
+   ) s
       on (
          t.release_id = s.release_id
          and t.loan_identifier = s.loan_identifier
@@ -222,7 +222,6 @@ begin
          else 'Y'
       end
    where release_id = in_release_id;
-
 
    select count(*)
    into l_ods_new

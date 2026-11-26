@@ -13,8 +13,6 @@ create or replace package review_api is
    -- deterministic: same input, same output; pragma udf: mainly called from SQL, reducing SQL/PL-SQL context switches
    function dlq_level(in_status in varchar2) return number deterministic;
 
-   
-
 end review_api;
 /
 

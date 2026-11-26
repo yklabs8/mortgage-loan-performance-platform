@@ -70,7 +70,11 @@ create or replace package body test_dim_review_rule as
          rule_id, version_no, min_delinquency_status, effective_from, rule_desc
       )
       values (
-         l_rule_id, 2, 3, date '2020-07-01', 'Test: threshold changed to 90+ days'
+         l_rule_id
+         , 2
+         , 3
+         , date '2020-07-01'
+         , 'Test: threshold changed to 90+ days'
       )
       returning rule_version_id into l_v2_id;
 
@@ -80,7 +84,11 @@ create or replace package body test_dim_review_rule as
       from loan_dw.dim_review_rule;
       check_true(
          l_rows_after = l_rows_before + 1
-         , 'New version added one row (' || l_rows_before || ' → ' || l_rows_after || ')'
+         , 'New version added one row ('
+         || l_rows_before
+         || ' → '
+         || l_rows_after
+         || ')'
       );
 
       select
@@ -92,11 +100,14 @@ create or replace package body test_dim_review_rule as
       where rule_version_id = l_v1_id;
       check_true(
          l_v1_key_after = l_v1_key_before
-         , 'The old version row is still there with the same surrogate key (' || l_v1_key_after || ')'
+         , 'The old version row is still there with the same surrogate key ('
+         || l_v1_key_after
+         || ')'
       );
       check_true(
          l_v1_valid_to = date '2020-06-30' and l_v1_current = 'N'
-         , 'Old version closed: end date ' || to_char(l_v1_valid_to, 'yyyy-mm-dd')
+         , 'Old version closed: end date '
+         || to_char(l_v1_valid_to, 'yyyy-mm-dd')
          || ', current ' || l_v1_current
       );
 
@@ -108,7 +119,8 @@ create or replace package body test_dim_review_rule as
       where rule_version_id = l_v2_id;
       check_true(
          l_v2_valid_to = date '9999-12-31' and l_v2_current = 'Y'
-         , 'New version is current: end date ' || to_char(l_v2_valid_to, 'yyyy-mm-dd')
+         , 'New version is current: end date '
+         || to_char(l_v2_valid_to, 'yyyy-mm-dd')
       );
 
       -- 3. A rerun changes nothing
@@ -117,7 +129,8 @@ create or replace package body test_dim_review_rule as
       into l_rows_again
       from loan_dw.dim_review_rule;
       check_true(
-         l_rows_again = l_rows_after, 'Row count unchanged after rerun (' || l_rows_again || ')'
+         l_rows_again = l_rows_after
+         , 'Row count unchanged after rerun (' || l_rows_again || ')'
       );
 
       -- 4. Find the version in effect on a date
@@ -146,68 +159,125 @@ create or replace package body test_dim_review_rule as
          on
             c.loan_identifier = d.loan_identifier
             and d.release_id = 'R47'
+            and d.origination_year = 2010
       where
          c.rule_version_id = l_v1_id  -- noqa: RF02
          and c.data_source = 'FRE'
          and c.reporting_month = date '2020-06-01';
       insert into loan_oltp.review_candidate (
-         rule_version_id, data_source, loan_identifier, reporting_month,
-         delinquency_status, source_release_id, candidate_source
+         rule_version_id, data_source, loan_identifier, reporting_month
+         , delinquency_status, source_release_id, candidate_source
       )
       with rule as (
-         select v.rule_version_id, v.min_delinquency_status
+         select
+            v.rule_version_id
+            , v.min_delinquency_status
          from loan_oltp.review_rule_version v
-         inner join loan_oltp.review_rule r on r.rule_id=v.rule_id
-         where r.rule_code='DLQ60_ENTRY' and r.is_active='Y'
-            and v.effective_from<=date '2020-06-01'
+         inner join loan_oltp.review_rule r on v.rule_id = r.rule_id
+         where
+            r.rule_code = 'DLQ60_ENTRY' and r.is_active = 'Y'
+            and v.effective_from <= date '2020-06-01'
          order by v.effective_from desc, v.version_no desc
          fetch first 1 row only
       )
-      select r.rule_version_id, p.data_source, p.loan_identifier,
-         p.monthly_reporting_period, p.current_loan_delinquency_status,
-         p.release_id, 'TEST'
+
+      select
+         r.rule_version_id
+         , p.data_source
+         , p.loan_identifier
+         , p.monthly_reporting_period
+         , p.current_loan_delinquency_status
+         , p.release_id
+         , 'TEST' as candidate_source
       from loan_dw.dwd_loan_monthly_perf p
       cross join rule r
       left join loan_dw.dwd_loan_monthly_perf prev
-         on prev.release_id=p.release_id and prev.loan_identifier=p.loan_identifier
-            and prev.monthly_reporting_period=add_months(p.monthly_reporting_period,-1)
-      where p.release_id='R47' and p.monthly_reporting_period=date '2020-06-01'
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)>=r.min_delinquency_status
-         and coalesce(loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status),0)<r.min_delinquency_status
+         on
+            p.release_id = prev.release_id
+            and p.loan_identifier = prev.loan_identifier
+            and prev.monthly_reporting_period
+            = add_months(p.monthly_reporting_period, -1)
+      where
+         p.release_id = 'R47' and p.monthly_reporting_period = date '2020-06-01'
+         and exists (
+            select 1 from loan_dw.dim_loan d
+            where
+               d.release_id = p.release_id
+               and d.loan_identifier = p.loan_identifier
+               and d.origination_year = 2010
+         )
+         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+         >= r.min_delinquency_status
+         and coalesce(
+            loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status)
+            , 0
+         )
+         < r.min_delinquency_status
          and not exists (
             select 1 from loan_oltp.review_candidate c
-            where c.rule_version_id=r.rule_version_id and c.data_source=p.data_source
-               and c.loan_identifier=p.loan_identifier and c.reporting_month=p.monthly_reporting_period
+            where
+               c.rule_version_id = r.rule_version_id
+               and c.data_source = p.data_source
+               and c.loan_identifier = p.loan_identifier
+               and c.reporting_month = p.monthly_reporting_period
          );
       l_created_jun := sql%rowcount;
       insert into loan_oltp.review_candidate (
-         rule_version_id, data_source, loan_identifier, reporting_month,
-         delinquency_status, source_release_id, candidate_source
+         rule_version_id, data_source, loan_identifier, reporting_month
+         , delinquency_status, source_release_id, candidate_source
       )
       with rule as (
-         select v.rule_version_id, v.min_delinquency_status
+         select
+            v.rule_version_id
+            , v.min_delinquency_status
          from loan_oltp.review_rule_version v
-         inner join loan_oltp.review_rule r on r.rule_id=v.rule_id
-         where r.rule_code='DLQ60_ENTRY' and r.is_active='Y'
-            and v.effective_from<=date '2020-07-01'
+         inner join loan_oltp.review_rule r on v.rule_id = r.rule_id
+         where
+            r.rule_code = 'DLQ60_ENTRY' and r.is_active = 'Y'
+            and v.effective_from <= date '2020-07-01'
          order by v.effective_from desc, v.version_no desc
          fetch first 1 row only
       )
-      select r.rule_version_id, p.data_source, p.loan_identifier,
-         p.monthly_reporting_period, p.current_loan_delinquency_status,
-         p.release_id, 'TEST'
+
+      select
+         r.rule_version_id
+         , p.data_source
+         , p.loan_identifier
+         , p.monthly_reporting_period
+         , p.current_loan_delinquency_status
+         , p.release_id
+         , 'TEST' as candidate_source
       from loan_dw.dwd_loan_monthly_perf p
       cross join rule r
       left join loan_dw.dwd_loan_monthly_perf prev
-         on prev.release_id=p.release_id and prev.loan_identifier=p.loan_identifier
-            and prev.monthly_reporting_period=add_months(p.monthly_reporting_period,-1)
-      where p.release_id='R47' and p.monthly_reporting_period=date '2020-07-01'
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)>=r.min_delinquency_status
-         and coalesce(loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status),0)<r.min_delinquency_status
+         on
+            p.release_id = prev.release_id
+            and p.loan_identifier = prev.loan_identifier
+            and prev.monthly_reporting_period
+            = add_months(p.monthly_reporting_period, -1)
+      where
+         p.release_id = 'R47' and p.monthly_reporting_period = date '2020-07-01'
+         and exists (
+            select 1 from loan_dw.dim_loan d
+            where
+               d.release_id = p.release_id
+               and d.loan_identifier = p.loan_identifier
+               and d.origination_year = 2010
+         )
+         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+         >= r.min_delinquency_status
+         and coalesce(
+            loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status)
+            , 0
+         )
+         < r.min_delinquency_status
          and not exists (
             select 1 from loan_oltp.review_candidate c
-            where c.rule_version_id=r.rule_version_id and c.data_source=p.data_source
-               and c.loan_identifier=p.loan_identifier and c.reporting_month=p.monthly_reporting_period
+            where
+               c.rule_version_id = r.rule_version_id
+               and c.data_source = p.data_source
+               and c.loan_identifier = p.loan_identifier
+               and c.reporting_month = p.monthly_reporting_period
          );
       l_created_jul := sql%rowcount;
       select max(drr.min_delinquency_status)
@@ -225,8 +295,14 @@ create or replace package body test_dim_review_rule as
       check_true(
          l_created_jun + l_existing_jun = 108 and l_created_jul > 0
          and l_jun_min = 2 and l_jul_min = 3
-         , 'June candidates ' || (l_created_jun + l_existing_jun) || ' by threshold ' || l_jun_min
-         || ', July candidates ' || l_created_jul || ' by threshold ' || l_jul_min
+         , 'June candidates '
+         || (l_created_jun + l_existing_jun)
+         || ' by threshold '
+         || l_jun_min
+         || ', July candidates '
+         || l_created_jul
+         || ' by threshold '
+         || l_jul_min
       );
 
       rollback;
