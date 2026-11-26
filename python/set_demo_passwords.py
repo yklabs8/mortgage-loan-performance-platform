@@ -1,12 +1,10 @@
 """Generate random login passwords for the review system's demo users.
 
 Usage: python python/set_demo_passwords.py <file to write the plain-text passwords to>
-Or: python python/set_demo_passwords.py --reuse <existing local password file>
 For example: python python/set_demo_passwords.py app/demo-users.local.txt
 The database stores only BCrypt hashes; the plain text goes only to this local file (excluded by .gitignore, never in git),
 which you open yourself. Every run sets new passwords. Hashes are made with htpasswd ($2y$ format, accepted by Spring Security).
 Requires: python/db.py; app_user has password_hash and the lockout columns.
-The --reuse option restores existing logins without writing a password file.
 Changing passwords also clears the lockout, so this also rescues a demo account locked after repeated wrong passwords.
 Called by: scripts/11_set_demo_passwords.sh.
 """
@@ -102,36 +100,7 @@ def main(out_path):
     )
 
 
-def reuse_passwords(path):
-    """Restore existing local demo logins to a fresh database without writing files."""
-    credentials = {}
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        parts = line.split()
-        if len(parts) != 2 or parts[0] not in DEMO_USERS or parts[0] in credentials:
-            raise ValueError("Invalid existing demo credentials")
-        credentials[parts[0]] = parts[1]
-    if set(credentials) != set(DEMO_USERS):
-        raise ValueError("Existing credentials must contain both demo users")
-    with connect() as conn, conn.cursor() as cur:
-        for username, password in credentials.items():
-            cur.execute(
-                "update app_user set password_hash = :h, failed_login_count = 0, locked_until = null"
-                " where username = :u",
-                h=bcrypt_hash(password),
-                u=username,
-            )
-            if cur.rowcount != 1:
-                raise ValueError(f"User {username} not found")
-        conn.commit()
-    print("Restored existing demo logins without writing password files")
-
-
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--reuse":
-        reuse_passwords(sys.argv[2])
-    elif len(sys.argv) == 2:
-        main(sys.argv[1])
-    else:
+    if len(sys.argv) != 2:
         sys.exit(__doc__)
+    main(sys.argv[1])

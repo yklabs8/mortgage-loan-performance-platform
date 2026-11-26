@@ -17,3 +17,5 @@ grant select on case_status_history to loan_dw;
 grant select on review_decision to loan_dw;
 grant select on case_annotation to loan_dw;
 grant select on review_candidate to loan_dw;
+
+grant select on case_status_transition to loan_dw;

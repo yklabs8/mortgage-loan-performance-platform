@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Name: 5_create_schema.sh
-# Purpose: create the review accounts and every warehouse, review (OLTP), change-capture, and lineage object on a fresh database, in dependency order:
+# Purpose: create the review accounts and every warehouse, review (OLTP), change-capture object on a fresh database, in dependency order:
 #          1. Create loan_oltp and loan_test (scripts 14 and 15) and the login-only web account loan_app
 #          2. Deploy the objects below, each as its owner
 #          3. Mark the database as a TEST environment (write tests refuse to run anywhere else) and grant the cross-account reads
@@ -108,7 +108,6 @@ for step in "${steps[@]}"; do  # each entry is "owner file"
 done
 
 scripts/run_sql.sh source/ops/database_environment.sql environment_name=TEST > /dev/null
-ORACLE_USER=loan_oltp scripts/run_sql.sh source/migrate/m8_grant_status_transition.sql > /dev/null
 # The candidate importer stops unless USERS has at least 500 MiB free; a new Oracle Free database starts with a small USERS file, so grow it to 8 GB, enough for the four sample vintages
 docker exec -i "$container" sqlplus -s / as sysdba <<'SQL'
 whenever sqlerror exit sql.sqlcode
@@ -129,4 +128,4 @@ scripts/13_create_app_user.sh
 for owner in loan_dw loan_oltp loan_test; do  # no invalid object may remain
   ORACLE_USER="$owner" scripts/run_sql.sh checks/check_invalid_objects.sql > /dev/null
 done
-echo "Schema created: warehouse, review database, change capture, and lineage"
+echo "Schema created: warehouse, review database, change capture"

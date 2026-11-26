@@ -8,7 +8,6 @@ import os
 TARGETS = {
     "DEMO": ("oracle-db", "localhost:1521/FREEPDB1"),
     "TEST": ("oracle-test", "localhost:1522/FREEPDB1"),
-    "RESTORE": ("oracle-restore", "localhost:1523/FREEPDB1"),
     "E2E": ("oracle-e2e", "localhost:1524/FREEPDB1"),
 }
 
@@ -16,7 +15,7 @@ TARGETS = {
 def settings():
     target = os.environ.get("LOAN_DW_TARGET", "DEMO").upper()
     if target not in TARGETS:
-        raise ValueError("LOAN_DW_TARGET must be DEMO, TEST, RESTORE, or E2E")
+        raise ValueError("LOAN_DW_TARGET must be DEMO, TEST, or E2E")
     container, dsn = TARGETS[target]
     if os.environ.get("ORACLE_CONTAINER", container) != container:
         raise ValueError("ORACLE_CONTAINER does not match the database target")

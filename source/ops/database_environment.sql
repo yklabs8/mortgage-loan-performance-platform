@@ -5,7 +5,7 @@ declare
    l_count number;
    l_environment varchar2(10);
 begin
-   if '&environment_name' not in ('DEMO', 'TEST', 'RESTORE') then
+   if '&environment_name' not in ('DEMO', 'TEST') then
       raise_application_error(-20990, 'Invalid database environment');
    end if;
    select count(*) into l_count
@@ -16,7 +16,7 @@ begin
          'create table database_environment ('
          || 'singleton_id number primary key check (singleton_id = 1), '
          || 'environment_name varchar2(10) not null check ('
-         || 'environment_name in (''DEMO'', ''TEST'', ''RESTORE'')))';
+         || 'environment_name in (''DEMO'', ''TEST'')))';
       execute immediate
          'insert into database_environment (singleton_id, environment_name) '
          || 'values (1, :e)'
@@ -35,4 +35,4 @@ grant select on database_environment to loan_app;
 grant select on database_environment to loan_test;
 comment on table database_environment is 'Database environment marker; write tests are allowed only on TEST';
 comment on column database_environment.singleton_id is 'Always 1, so the table has at most one row';
-comment on column database_environment.environment_name is 'DEMO, TEST, or RESTORE';
+comment on column database_environment.environment_name is 'DEMO, TEST';

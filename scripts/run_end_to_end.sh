@@ -55,11 +55,7 @@ scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
 .venv/bin/python python/candidate_import.py --check-boundary logs/e2e_candidate_boundary.json
 
 step "4. review one case in the web application"
-if [ "${LOAN_REUSE_DEMO_PASSWORDS:-0}" = "1" ]; then
-  ORACLE_USER=loan_oltp .venv/bin/python python/set_demo_passwords.py --reuse app/demo-users.local.txt
-else
-  scripts/11_set_demo_passwords.sh
-fi
+scripts/11_set_demo_passwords.sh
 SERVER_PORT=8091 scripts/12_run_app.sh > logs/e2e_app.log 2>&1 &
 app_pid=$!
 trap 'pkill -P "$app_pid" 2>/dev/null || true; kill "$app_pid" 2>/dev/null || true' EXIT

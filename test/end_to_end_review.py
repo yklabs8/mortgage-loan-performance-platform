@@ -71,8 +71,8 @@ def main(base, month):
     )
     with connection() as conn, conn.cursor() as cur:
         cur.execute(
-            """select c.candidate_id, c.latest_evidence_id from review_candidate c
-            where c.reporting_month=:m and c.candidate_source='DW' and c.latest_evidence_id is not null
+            """select c.candidate_id, e.evidence_id from review_candidate c join review_evidence e on e.candidate_id=c.candidate_id
+            where c.reporting_month=:m and c.candidate_source='DW' and e.evidence_id is not null
             and not exists (select 1 from risk_review_case r where r.candidate_id=c.candidate_id)
             order by c.loan_identifier fetch first 1 row only""",
             m=datetime.fromisoformat(month),
