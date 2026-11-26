@@ -1,14 +1,14 @@
 # Setup and load the sample years
 
-Steps 1–9 load the Freddie Mac sample years into the warehouse with a verified source batch and check the results; steps 10–11 select review candidates in Oracle, run the review application, and capture its changes back into the warehouse. The end-to-end test at the end runs all of these steps on an empty database with one script. This version passed it with the 2006, 2007, 2010, and 2015 samples of release R47.
+Steps 1–8 load the Freddie Mac sample years into the warehouse with archive checks and quality gates and check the results; steps 9–10 select review candidates in Oracle, run the review application, and capture its changes back into the warehouse. The end-to-end test at the end runs all of these steps on an empty database with one script. This version passed it with the 2006, 2007, 2010, and 2015 samples of release R47.
 
 ## Source data
 
 The [Freddie Mac Single-Family Loan-Level Dataset page](https://www.freddiemac.com/research/datasets/sf-loanlevel-dataset) provides a sample archive for each origination year. A full vintage year has a random sample of 50,000 loans; a partial year has fewer. Each archive has one origination file and one monthly performance file, both pipe-delimited. A vintage is the year a loan originated. Older vintages usually have more months of observed performance. This version uses four origination years that span the 2008 financial crisis: 2006 and 2007 (originated before it), 2010 (just after it), and 2015. The database tests use their own small fixtures where they can; the candidate selection test and the end-to-end test read the loaded years.
 
-Download the four sample archives (`sample_YYYY.zip`) and note each **actual filename**, origination year, and release. The July 2026 and later layout uses `sample_orig_YYYY.txt` and `sample_perf_YYYY.txt`; the earlier layout uses `sample_orig_YYYY.txt` and `sample_svcg_YYYY.txt`. Check the names inside your ZIP before choosing the ODS tables. If you use the newer layout and want to run the optional profiler, also download its matching File Headers; the older layout has no official header files for that script. The File Layout and User Guide on the data page explain the columns and codes. The full dataset is not needed here. Source data is not distributed in this repository.
+Download the four R47 sample archives (`sample_YYYY.zip`) in the July 2026 layout: `sample_orig_YYYY.txt` and `sample_perf_YYYY.txt`. The File Layout and User Guide on the data page explain the columns and codes. Source data is not distributed in this repository.
 
-The provided manifest records six archives used to build the warehouse, including earlier releases. It is **not** a checklist of required downloads. For a different archive or year, make your own manifest as shown below. A checksum from `docs/raw_manifest.csv` applies only to the exact file listed there; renaming another download does not make it the same file. A release ID such as `R47` is a label you supply to the loader and use consistently for that download.
+The manifest records archive filenames, sizes, and SHA-256 checksums. Verify the exact archives listed in the manifest before loading. For different archives, build a matching manifest outside the raw directory.
 
 ## Steps
 
@@ -27,7 +27,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
    scripts/1_create_db_user.sh loan_dw
    ```
 
-3. Create the Python environment and deploy the four ODS tables, staging tables, directory grant, external tables, fingerprint function, and external loader. Deploy once to a new schema.
+3. Create the Python environment and deploy the two ODS tables, staging tables, directory grant, external tables, fingerprint function, and external loader. Deploy once to a new schema.
 
    ```bash
    python3.11 -m venv .venv
@@ -48,7 +48,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
    .venv/bin/python python/raw_manifest.py verify ../data/raw ../data/my_manifest.csv
    ```
 
-   `build` records every non-hidden file under `../data/raw` with its release folder, which the source-batch check in step 9 uses to find each loaded file's archive; `verify` must finish with “All N files in the manifest match” before loading. Keep the manifest outside that directory so it cannot list itself. To verify the exact archives listed in `docs/raw_manifest.csv`, instead use `../data/raw` as the raw directory and that CSV as the manifest; missing listed archives make verification fail.
+   `build` records every non-hidden file under `../data/raw` with its release folder; `verify` must finish with “All N files in the manifest match” before loading. Keep the manifest outside that directory so it cannot list itself. To verify the exact archives listed in `docs/raw_manifest.csv`, instead use `../data/raw` as the raw directory and that CSV as the manifest; missing listed archives make verification fail.
 
 5. Inspect and extract each archive with Python's standard library. Choose the table names from the two filenames shown by the listing, not from the origination year. The example commands below assume the July 2026 or later layout.
 
@@ -61,14 +61,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
    done
    ```
 
-6. Optionally profile a newer-layout sample before loading (shown for one year). Put its two matching official header text files in a directory of your choice and give their actual paths. The profiler prints counts and unmatched-loan counts; inspect those counts yourself. Skip this step for an older-layout archive or if you did not download the File Headers.
-
-   ```bash
-   YEAR=2010; EXTRACT_DIR="../data/extracted/$RELEASE/sample_$YEAR"
-   .venv/bin/python python/profile_sample.py "$EXTRACT_DIR/sample_orig_$YEAR.txt" /path/to/origination_data_file_header.txt "$EXTRACT_DIR/sample_perf_$YEAR.txt" /path/to/performance_data_file_header.txt
-   ```
-
-7. Load both files of every year through Oracle external tables, then gather optimizer statistics. Step 3's `scripts/2_create_ods.sh` creates `/opt/oracle/ext_data`, grants the ODS directory, and deploys the external tables and loader. The `RELEASE` label must match the extracted archive. A successful rerun replaces only that release and filename's partition.
+6. Load both files of every year through Oracle external tables, then gather optimizer statistics. Step 3's `scripts/2_create_ods.sh` creates `/opt/oracle/ext_data`, grants the ODS directory, and deploys the external tables and loader. The `RELEASE` label must match the extracted archive. A successful rerun replaces only that release and filename's partition.
 
    ```bash
    for YEAR in $YEARS; do
@@ -81,7 +74,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
    The shell script copies each file into the Oracle container and removes that copy on exit. Oracle validates the file's column and row counts, loads the exchange stage, and compares its fingerprint before and after partition exchange.
 
-8. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture. Save the three account passwords first. The script deploys each file as its owner in dependency order, marks this database as a TEST environment (the write tests refuse to run anywhere else, so use a development database), grows the USERS tablespace file to 8 GB if smaller (the four sample years fill about half of it), creates the least-privilege web account `loan_app`, and finishes with a SQL test that logs in as that account. Run it once on a new database.
+7. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture. Save the three account passwords first. The script deploys each file as its owner in dependency order, marks this database as a TEST environment (the write tests refuse to run anywhere else, so use a development database), grows the USERS tablespace file to 8 GB if smaller (the four sample years fill about half of it), creates the least-privilege web account `loan_app`, and finishes with a SQL test that logs in as that account. Run it once on a new database.
 
    ```bash
    .venv/bin/python python/password_store.py set loan_oltp
@@ -90,11 +83,10 @@ Run these commands from the repository root in a bash shell. You need Docker and
    scripts/5_create_schema.sh
    ```
 
-9. Check the loaded ODS release, then load the warehouse. HARD failures stop processing. Invalid loan references and invalid months may be excluded only after full row-level quarantine has been recorded. A later successful source reload invalidates the prior gate, so rerun `dq_ods.sql` after reloading.
+8. Check the loaded ODS release, then load the warehouse. HARD failures stop processing. Invalid loan references and invalid months may be excluded only after full row-level quarantine has been recorded. A later successful source reload invalidates the prior gate, so rerun `dq_ods.sql` after reloading.
 
    ```bash
    scripts/run_sql.sh checks/dq_ods.sql "release_id=$RELEASE"
-   export LOAN_RAW_MANIFEST=../data/my_manifest.csv
    RUN_ID=$(.venv/bin/python python/etl_log.py start release "$RELEASE")
    scripts/2_load_dw_release.sh "$RELEASE"
    .venv/bin/python python/etl_log.py end "$RUN_ID" SUCCESS
@@ -103,7 +95,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
    The warehouse loader validates and exchanges the release fact partition before recomputing summaries. If summary processing fails after exchange, the detail is already new: investigate and rerun.
 
-10. Select review candidates and publish them to the review database. The PL/SQL procedure `candidate_publish.stage_month` applies the review rule in effect for the reporting month to the release: a loan becomes a candidate when it is 60+ days delinquent this month and was not last month. It stages each candidate with its origination fields and up to 13 months of history, and a SHA-256 digest of that evidence. The importer then rechecks every staged row on its own (business keys, rule, months, digests) and merges the candidates and evidence in one transaction. The delivery ID is derived from the staged content, so running the same month again changes nothing. Choose a reporting month represented in the fact table.
+9. Select review candidates and publish them to the review database. The PL/SQL procedure `candidate_publish.stage_month` applies the review rule in effect for the reporting month to the release: a loan becomes a candidate when it is 60+ days delinquent this month and was not last month. It stages each candidate with its origination fields and up to 13 months of history, and a SHA-256 digest of that evidence. The importer then rechecks every staged row on its own (business keys, rule, months, digests) and merges the candidates and evidence in one transaction. The delivery ID is derived from the staged content, so running the same month again changes nothing. Choose a reporting month represented in the fact table.
 
     ```bash
     MONTH=2009-06-01
@@ -111,9 +103,11 @@ Run these commands from the repository root in a bash shell. You need Docker and
     .venv/bin/python python/candidate_import.py "$RELEASE" "$MONTH"
     ```
 
+    Candidate tables and indexes share a 32 MiB budget, with at least 500 MiB free in USERS; the importer reserves 4 KiB per evidence row, 1 KiB per monthly row, and 4 MiB overhead before reading staged data.
+
     With the four sample years of R47 and June 2009, 466 candidates are published (from the 2006 and 2007 vintages; the later two had not yet been originated).
 
-11. Run the review application, then capture its changes into the warehouse. `11_set_demo_passwords.sh` writes random passwords for `analyst_demo` and `manager_demo` to `app/demo-users.local.txt` (not in git). Open `http://localhost:8081`, sign in as the manager, open a case from Review Candidates, assign it to the analyst, sign in as the analyst to add a note, then close or escalate it as the manager. The monthly report is recomputed from the warehouse, so run the extraction after working in the application, then reconcile the warehouse with OLTP.
+10. Run the review application, then capture its changes into the warehouse. `11_set_demo_passwords.sh` writes random passwords for `analyst_demo` and `manager_demo` to `app/demo-users.local.txt` (not in git). Open `http://localhost:8081`, sign in as the manager, open a case from Review Candidates, assign it to the analyst, sign in as the analyst to add a note, then close or escalate it as the manager. The monthly report is recomputed from the warehouse, so run the extraction after working in the application, then reconcile the warehouse with OLTP.
 
     ```bash
     scripts/11_set_demo_passwords.sh
@@ -135,15 +129,14 @@ docker volume create oracle-e2e-data
 docker run -d --name oracle-e2e -p 127.0.0.1:1524:1521 -e ENABLE_ARCHIVELOG=false -e ENABLE_FORCE_LOGGING=false -v oracle-e2e-data:/opt/oracle/oradata container-registry.oracle.com/database/free:latest
 export LOAN_DW_TARGET=E2E
 for user in loan_dw loan_oltp loan_app loan_test; do .venv/bin/python python/password_store.py set $user; done
-LOAN_RAW_MANIFEST=../data/my_manifest.csv scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015 > logs/e2e.log 2>&1
+scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015 > logs/e2e.log 2>&1
 tail -n 30 logs/e2e.log
 ```
 
-The run ends with “End-to-end test passed”. It takes about 20 minutes on a laptop. With the four years the warehouse account uses about 5,470 MiB (ODS 2,619, DWD 2,623, ADS 114, DIM 88, DWS 24, the rest under 3) and the review account about 4.3 MiB.
+The run ends with “End-to-end test passed”. It takes about 20 minutes on a laptop. After acceptance, the four-year warehouse account occupies about 5,519 MiB of segments and the review account 4.75 MiB. Segment allocation and allocated database files are different measurements.
 
 Before loading a fresh end-to-end database, bound its undo growth. In `FREEPDB1`, keep `UNDO_RETENTION` at its default and set every undo data file to `AUTOEXTEND ON NEXT 64M MAXSIZE 2G`. Record `DBA_DATA_FILES` and `DBA_SEGMENTS` before and after the run. Allocated data-file size and occupied segment space are different measurements; neither alone defines the edition's internal capacity calculation. If a transaction exhausts undo, investigate its transaction size and divide independent work into bounded batches while preserving validation and publication guarantees; do not raise this undo limit.
 
-When the local demo password file already exists, set `LOAN_REUSE_DEMO_PASSWORDS=1` for the end-to-end command. This restores the existing demo logins to the fresh database without rewriting the local password file.
 
 ## Dashboards
 
@@ -155,27 +148,9 @@ The Tableau workbook `dashboards/loan_risk_dashboards.twb` has four dashboards: 
 
 ## Tests
 
-The tests write data and roll it back, so they run only on a database marked TEST (step 8). Run step 11's rule sync and extraction once before the SQL tests, so the rule and user dimensions are populated.
+The tests write data and roll it back, so they run only on a database marked TEST (step 8). Run step 10's rule sync and extraction once before the SQL tests, so the rule and user dimensions are populated.
 
-The release-comparison test needs releases R45 and R46 of the 2010 sample as well. Loaded with the four R47 years, the warehouse no longer fits in the 8 GiB USERS file: an administrator must provide a USERS file of at least 10 GiB before loading the two additional releases. The candidate importer continues to require at least 500 MiB free and keeps its 160 MiB candidate budget. On this fresh development database, run the following through the container's SQL*Plus administrator session in `FREEPDB1`:
-
-```sql
-whenever sqlerror exit failure rollback
-declare
-   l_file varchar2(1000);
-   l_bytes number;
-begin
-   select file_name, bytes into l_file, l_bytes
-   from dba_data_files where tablespace_name = 'USERS';
-   if l_bytes < 10737418240 then
-      execute immediate 'alter database datafile '
-         || dbms_assert.enquote_literal(l_file) || ' resize 10g';
-   end if;
-end;
-/
-```
-
-Python tests (ODS loading and exchange, candidate selection and publication, release comparison and targeted recomputation). `test/test_targeted_baseline.py` needs releases R45 and R46 of the same origination year fully loaded (step 9 for each): it checks that a targeted recomputation of R46 from the R45 baseline gives exactly the same DWS and ADS rows as the full load, that a release with no state transitions completes, and that a baseline with a missing modification summary is rejected before any target data changes:
+Python tests cover ODS loading and exchange, candidate selection, transaction rollback, repeated publication, and concurrent publication.
 
 ```bash
 .venv/bin/python -m unittest discover -s test -p "test_*.py"

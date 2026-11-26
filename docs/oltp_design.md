@@ -2,7 +2,7 @@
 
 Design and implementation of the loan-review system: 13 tables in third normal form (3NF), plus candidate delivery tables. Review candidates are selected from warehouse data and their review is recorded in separate OLTP tables.
 
-Current stage: implemented. `source/oltp/oltp_tables.sql` creates all 13 tables with their constraints, `oltp_triggers.sql` maintains timestamps, enforces permitted status transitions, and writes status history, and `candidate_delivery.sql` adds the delivered candidates and their pinned evidence. The case operations, role checks, and login are in the Spring Boot application (`app/`); changes flow back to the warehouse through timestamp-based CDC (`source/dwd/cdc_review.sql`). Checked table DDL and the existing diagram images are in `docs/model/`; the required diagram refresh is described in the README's Data models section.
+Current stage: implemented. `source/oltp/oltp_tables.sql` creates all 13 tables with their constraints, `oltp_triggers.sql` maintains timestamps, enforces permitted status transitions, and writes status history, and `candidate_delivery.sql` adds the delivered candidates and one evidence record per candidate. The case operations, role checks, and login are in the Spring Boot application (`app/`); changes flow back to the warehouse through timestamp-based CDC (`source/dwd/cdc_review.sql`). Checked table DDL and the existing diagram images are in `docs/model/`; the required diagram refresh is described in the README's Data models section.
 
 ## 1. Where the business process comes from
 
@@ -13,7 +13,7 @@ This workflow is a simplified demonstration designed for this platform; it is no
 
 Salesforce also documents [CaseHistory](https://developer.salesforce.com/docs/atlas.en-us.264.0.object_reference.meta/object_reference/sforce_api_objects_casehistory2.htm). These references inform the case-management pattern; they are not a specification for this application's behavior. Specific regulatory and servicer rules would need to be checked against their original texts before being added.
 
-The candidate rule in the design compares successive monthly delinquency statuses and selects loans that newly reach 60 or more days delinquent. The monthly file provides the status field; the threshold is an internal business rule, not an official rule. Candidate selection is implemented in `review_api.generate_candidates` (`source/oltp/review_api.sql`).
+The candidate rule in the design compares successive monthly delinquency statuses and selects loans that newly reach 60 or more days delinquent. The monthly file provides the status field; the threshold is an internal business rule, not an official rule. Candidate selection is implemented in `candidate_publish.stage_month` (`source/oltp/candidate_publish.sql`), followed by the transactional `python/candidate_import.py` importer.
 
 ## 2. Business process
 
@@ -61,7 +61,7 @@ All 13 tables are implemented. The candidate delivery tables (`review_candidate_
 - **Audit history:** separate assignment, note, decision, and status-history tables preserve the sequence and authors of review actions. The application only inserts into these tables, and the web account has no update or delete privilege on them, so earlier decisions remain inspectable.
 - **Versioned rules:** thresholds have versions and each candidate records the version that selected it, so changing a rule does not change the basis for earlier candidates.
 - **Status transitions:** a table lists permitted changes, including a Manager reopening a closed case (`CLOSED` → `IN_REVIEW`). A trigger enforces the table, so a case cannot jump from `OPEN` to `CLOSED` without review.
-- **Stable loan reference:** a candidate records data source, loan identifier, and source release instead of a warehouse-generated surrogate key, because that key can be regenerated when the warehouse is reloaded. The earlier candidate remains linked to the source version reviewed when a later release corrects the loan.
+- **Stable loan reference:** a candidate records data source, loan identifier, and source release instead of a warehouse-generated surrogate key, because that key can be regenerated when the warehouse is reloaded. A case retrieves its evidence through its candidate; the evidence table has a unique candidate key.
 
 ## 6. Limitations
 
