@@ -1,6 +1,6 @@
 """Create a dedicated TEST candidate, then run the privilege assertions as loan_app; finally clean only this run's candidate.
 
-Usage: .venv/bin/python python/check_app_privileges.py. Called by the web account creation script.
+Usage: .venv/bin/python python/check_app_privileges.py. Called by scripts/run_tests.sh.
 The privilege SQL rolls back its own business writes.
 """
 
@@ -9,15 +9,14 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from candidate_import import connection
-from database_target import require_test
+from db import connect_test_database
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def run():
-    with connection() as conn, conn.cursor() as cur:
-        require_test(conn)
+    os.environ["ORACLE_USER"] = "loan_oltp"
+    with connect_test_database() as conn, conn.cursor() as cur:
         cur.execute(
             """insert into review_candidate (rule_version_id, data_source,
             loan_identifier, reporting_month, delinquency_status, source_release_id,

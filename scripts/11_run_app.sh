@@ -19,8 +19,7 @@ mode="${1:-run}"  # run / test
 LOAN_DW_DB_SCHEMA=LOAN_OLTP
 case "$mode" in
   test)
-    export LOAN_DW_TARGET="${LOAN_DW_TARGET:-TEST}"
-    export LOAN_DW_REQUIRE_TEST=1
+    export LOAN_DW_TARGET=E2E
     LOAN_DW_DB_USER="loan_test" ;;  # cross-schema rollback test account
   run) LOAN_DW_DB_USER="loan_app" ;;  # the web application uses only the least-privilege account
   *) echo "Usage: $0 [run|test]" >&2; exit 1 ;;

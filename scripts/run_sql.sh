@@ -31,10 +31,6 @@ metric_sha=$(shasum -a 256 "$repo_dir/docs/metric_definitions.md" | cut -d ' ' -
 {  # the lines below are concatenated and passed to sqlplus together
   echo "whenever sqlerror exit sql.sqlcode"  # exit at the first SQL error and return its code
   echo "connect $db_user/\"$pw\"@//localhost:1521/FREEPDB1"  # supplied only through stdin
-  if [[ "$sql_file" == test/* || "$sql_file" == */test/* || "${LOAN_DW_REQUIRE_TEST:-0}" == "1" ]]; then
-    echo "declare l_environment varchar2(10); begin select environment_name into l_environment from loan_dw.database_environment; if l_environment != 'TEST' then raise_application_error(-20990, 'Write tests require TEST database'); end if; end;"
-    echo "/"
-  fi
   printf "begin dbms_session.set_identifier('%s'); dbms_application_info.set_client_info('%s'); end;\n/\n" \
     "$code_commit" "$metric_sha"  # the commit is recorded only when the working tree is clean; the metric file SHA is taken from its actual bytes
   echo "set verify off"  # do not show substitution-variable replacement

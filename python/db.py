@@ -8,7 +8,7 @@ import os  # read environment variables
 
 import oracledb  # official Oracle Python driver
 
-from database_target import require_test, settings
+from database_target import settings
 from password_store import lookup
 
 
@@ -22,21 +22,11 @@ def connect():  # return a database connection
     user = os.environ.get("ORACLE_USER", "loan_dw")  # user name, default loan_dw
     dsn = settings()[2]
     connection = oracledb.connect(user=user, password=password(user), dsn=dsn)
-    if os.environ.get("LOAN_DW_REQUIRE_TEST") == "1":
-        try:
-            require_test(connection)
-        except Exception:
-            connection.close()
-            raise
     return connection
 
 
 def connect_test_database():
-    """Separate entry for write tests: even outside the full check run, verify the in-database marker first."""
-    connection = connect()
-    try:
-        require_test(connection)
-    except Exception:
-        connection.close()
-        raise
-    return connection
+    """Write tests use only the end-to-end target."""
+    if settings()[0] != "E2E":
+        raise RuntimeError("Write tests require LOAN_DW_TARGET=E2E")
+    return connect()

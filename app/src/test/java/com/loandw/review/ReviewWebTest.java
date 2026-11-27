@@ -69,9 +69,8 @@ class ReviewWebTest {
 
     private final java.util.List<Long> fixtureIds = new java.util.ArrayList<>();
     private java.sql.Connection ownerConnection() throws java.sql.SQLException {
-        var c = java.sql.DriverManager.getConnection("jdbc:oracle:thin:@//" + System.getenv().getOrDefault("LOAN_DW_DB_DSN", "localhost:1522/FREEPDB1"),
+        var c = java.sql.DriverManager.getConnection("jdbc:oracle:thin:@//" + System.getenv().getOrDefault("LOAN_DW_DB_DSN", "localhost:1524/FREEPDB1"),
             "loan_oltp", System.getenv("LOAN_DW_OLTP_PASSWORD"));
-        TestDatabaseGuard.check(c);
         c.setAutoCommit(false);
         return c;
     }

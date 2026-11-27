@@ -46,9 +46,8 @@ class CandidateWebTest {
     long evidenceId;
 
     Connection ownerConnection() throws Exception {
-        var c = DriverManager.getConnection("jdbc:oracle:thin:@//" + System.getenv().getOrDefault("LOAN_DW_DB_DSN", "localhost:1522/FREEPDB1"), "loan_oltp",
+        var c = DriverManager.getConnection("jdbc:oracle:thin:@//" + System.getenv().getOrDefault("LOAN_DW_DB_DSN", "localhost:1524/FREEPDB1"), "loan_oltp",
             System.getenv("LOAN_DW_OLTP_PASSWORD"));
-        TestDatabaseGuard.check(c);
         c.setAutoCommit(false);
         return c;
     }

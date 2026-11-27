@@ -4,7 +4,6 @@
 #          1. Take the password from the user's private file; if missing, save one first with password_store.py set
 #          2. Create the user as database administrator with only create session (it can log in but cannot create any table)
 #          3. The warehouse and OLTP owners each grant the selects the application needs, plus inserts on the Java business tables and updates on two case columns
-#          4. Run the privilege test test/test_app_user_privileges.sql (logged in as loan_app, proving it cannot drop tables or see what it should not)
 # Usage: scripts/8_create_app_user.sh
 # Requires: database started (0_start_db.sh); OLTP, warehouse, and report views exist
 # Called by: run once on migration or fresh install; afterwards scripts/11_run_app.sh starts the application with this account
@@ -41,5 +40,4 @@ exit
 SQL
 scripts/run_sql.sh source/ops/grant_app_user.sql
 ORACLE_USER=loan_oltp scripts/run_sql.sh source/ops/grant_oltp_to_app.sql
-.venv/bin/python python/check_app_privileges.py
-echo "User $app_user is created and granted, and the privilege test passed; scripts/11_run_app.sh starts the application with it"
+echo "User $app_user is created and granted; scripts/11_run_app.sh starts the application with it"

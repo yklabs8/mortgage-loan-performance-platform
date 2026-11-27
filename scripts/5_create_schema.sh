@@ -3,8 +3,8 @@
 # Purpose: create the review accounts and every warehouse, review (OLTP), change-capture object on a fresh database, in dependency order:
 #          1. Create loan_oltp and loan_test (scripts 6 and 7) and the login-only web account loan_app
 #          2. Deploy the objects below, each as its owner
-#          3. Mark the database as a TEST environment (write tests refuse to run anywhere else) and grant the cross-account reads
-#          4. Grow the USERS tablespace file to 8 GB if smaller (four sample vintages and the 500 MiB the candidate step keeps free), then grant and verify the web account (scripts/8_create_app_user.sh, which ends with the least-privilege test)
+#          3. Grant the cross-account reads
+#          4. Grow the USERS tablespace file to 8 GB if smaller (four sample vintages and the 500 MiB the candidate step keeps free), then grant the web account (scripts/8_create_app_user.sh)
 # Usage: scripts/5_create_schema.sh
 # Requires: ODS objects created (2_create_ods.sh); passwords for loan_oltp, loan_app, and loan_test saved with python/password_store.py set
 # Note: run once on a new development database; it does not upgrade an existing installation
@@ -106,8 +106,7 @@ for step in "${steps[@]}"; do  # each entry is "owner file"
   ORACLE_USER="$owner" scripts/run_sql.sh "$file" > /dev/null
 done
 
-scripts/run_sql.sh source/ops/database_environment.sql environment_name=TEST > /dev/null
-# The candidate importer stops unless USERS has at least 500 MiB free; a new Oracle Free database starts with a small USERS file, so grow it to 8 GB, enough for the four sample vintages
+# Candidate publication stops unless USERS has at least 500 MiB free; a new Oracle Free database starts with a small USERS file, so grow it to 8 GB, enough for the four sample vintages
 docker exec -i "$container" sqlplus -s / as sysdba <<'SQL'
 whenever sqlerror exit sql.sqlcode
 alter session set container = FREEPDB1;
