@@ -1,5 +1,5 @@
 -- load_dim_loan.sql
--- MERGE preserves existing surrogate keys. Assign durable keys once per agency and loan ID. source special values remain explicit. Reject mismatched source, merged and dimension counts.
+-- MERGE preserves existing surrogate keys. source special values remain explicit. Reject mismatched source, merged and dimension counts.
 create or replace procedure load_dim_loan(
    in_release_id in varchar2
 ) is
@@ -8,22 +8,6 @@ create or replace procedure load_dim_loan(
    l_merged pls_integer;
    l_dim_rows pls_integer;
 begin
-   merge into dim_loan_key_map t
-   using (
-      select
-         'FRE' as data_source
-         , loan_identifier
-      from ods_orig
-      where release_id = in_release_id
-   ) s
-      on (
-         t.data_source = s.data_source
-         and t.loan_identifier = s.loan_identifier
-      )
-   when not matched then
-      insert (data_source, loan_identifier, first_release_id)
-      values (s.data_source, s.loan_identifier, in_release_id);
-
    merge into dim_loan t
    using (
 
@@ -73,13 +57,6 @@ begin
          , to_number(substr(loan_identifier, 5, 1)) as origination_quarter
          , release_id
          , 'FRE' as data_source
-         , (
-            select km.loan_durable_key
-            from dim_loan_key_map km
-            where
-               km.data_source = 'FRE'
-               and km.loan_identifier = ods_orig.loan_identifier
-         ) as loan_durable_key
       from ods_orig
       where release_id = in_release_id
    ) s
@@ -124,7 +101,6 @@ begin
          , origination_year = s.origination_year
          , origination_quarter = s.origination_quarter
          , data_source = s.data_source
-         , loan_durable_key = s.loan_durable_key
    when not matched then
       insert (
          classic_fico
@@ -162,7 +138,6 @@ begin
          , origination_quarter
          , release_id
          , data_source
-         , loan_durable_key
       )
       values (
          s.classic_fico
@@ -200,7 +175,6 @@ begin
          , s.origination_quarter
          , s.release_id
          , s.data_source
-         , s.loan_durable_key
       );
    l_merged := sql%rowcount;
 

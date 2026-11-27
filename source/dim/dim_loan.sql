@@ -1,8 +1,7 @@
 -- Name: dim_loan.sql
 -- Purpose: create the DIM-layer loan dimension dim_loan: one row per release and loan, converting ods_orig text to proper types.
---          A loan has three identities, stored separately: surrogate key loan_key (this row, one per release),
---          durable key loan_durable_key (the loan itself, stable across releases), and release_id (which publication)
--- Requires: dim_geography and dim_loan_key_map exist (foreign keys point to them)
+--          loan_key identifies the dimension row; release_id and loan_identifier form its business key.
+-- Requires: dim_geography exists
 -- Called by: scripts/run_sql.sh source/dim/dim_loan.sql (run once)
 
 -- Dim loan. See docs/metric_definitions.md for analytical definitions.
@@ -65,12 +64,8 @@ create table dim_loan (
    , data_source varchar2(3) not null
    , comparable_flag varchar2(1) default 'Y' not null
    , loan_key number generated always as identity
-   , loan_durable_key number not null
    , constraint dim_loan_pk primary key (loan_key)
    , constraint dim_loan_release_loan_uk unique (release_id, loan_identifier)
-   , constraint dim_loan_release_durable_uk unique (
-      release_id, loan_durable_key
-   )
    -- Target of the detail tables' composite foreign key: surrogate and business keys are referenced as a pair, so the database guarantees they point to the same row
    , constraint dim_loan_key_release_loan_uk unique (
       loan_key, release_id, loan_identifier
@@ -79,8 +74,6 @@ create table dim_loan (
    , constraint dim_loan_comparable_ck check (comparable_flag in ('Y', 'N'))
    , constraint dl_dg_fk foreign key (property_state)
    references dim_geography (state_code)
-   , constraint dl_dlkm_fk foreign key (loan_durable_key)
-   references dim_loan_key_map (loan_durable_key)
 );
 -- noqa: enable=PRS
 
@@ -125,6 +118,5 @@ comment on column dim_loan.origination_quarter is 'Origination quarter from n in
 comment on column dim_loan.release_id is 'Source data release, e.g. R47';
 comment on column dim_loan.data_source is 'Source agency: FRE = Freddie Mac; column added by the warehouse';
 comment on column dim_loan.loan_key is 'Surrogate loan key within a release; MERGE retains an existing key on reload. Facts reference this key. External applications should retain business keys.';
-comment on column dim_loan.loan_durable_key is 'Durable key from dim_loan_key_map, stable across releases for the same agency and loan ID';
 comment on column dim_loan.comparable_flag is 'Comparability eligibility: Y/N. Excludes nonstandard source populations using the four Freddie rules in metric definitions section 8.';
 -- noqa: enable=LT05

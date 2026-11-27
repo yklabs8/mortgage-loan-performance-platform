@@ -39,7 +39,6 @@ steps=(
   "loan_dw source/dim/dim_date.sql"
   "loan_dw source/dim/dim_geography.sql"
   "loan_dw source/dim/dim_servicer.sql"
-  "loan_dw source/dim/dim_loan_key_map.sql"
   "loan_dw source/dim/dim_delinquency_status.sql"
   "loan_dw source/dim/dim_zero_balance_code.sql"
   "loan_dw source/dim/dim_loan.sql"

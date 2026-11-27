@@ -12,15 +12,16 @@ declare
    l_reopened number;
 begin
    select min(rule_version_key) into l_rule_key from dim_review_rule;
-   select min(loan_durable_key) into l_loan_key from dim_loan_key_map;
+   select min(loan_key) into l_loan_key from dim_loan
+   where release_id = 'R47';
    select loan_identifier into l_loan_id
-   from dim_loan_key_map
-   where loan_durable_key = l_loan_key;
+   from dim_loan
+   where loan_key = l_loan_key;
    select min(user_id) into l_user_id from dim_review_user_identity;
 
    insert into dwd_review_case (
       case_id, case_number, candidate_id, rule_version_key, data_source
-      , loan_identifier, loan_durable_key, reporting_month
+      , loan_identifier, loan_key, reporting_month
       , reporting_date_key, source_release_id, current_status
       , opened_by_user_id, opened_at, opened_date_key, closed_at
       , closed_date_key, was_escalated, status_change_count

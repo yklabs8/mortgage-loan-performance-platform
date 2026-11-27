@@ -15,7 +15,7 @@
 --          so cases only need risk_review_case.updated_at
 --          Does not commit; the caller commits (source/dwd/run_cdc_review.sql), so tests can roll back
 -- Requires: etl_watermark, etl_cdc_run, dwd_review_case, dwd_review_case_event, dim_case_status, dim_review_user,
---           load_dim_review_user, dim_review_rule (load_dim_review_rule), dim_loan_key_map, dim_date; the OLTP tables
+--           load_dim_review_user, dim_review_rule (load_dim_review_rule), dim_loan, dim_date; the OLTP tables
 -- Called by: source/dwd/run_cdc_review.sql; test/test_review_cdc.sql
 
 create or replace procedure cdc_review(
@@ -201,7 +201,7 @@ begin
          , drr.rule_version_key
          , rcd.data_source
          , rcd.loan_identifier
-         , km.loan_durable_key
+         , km.loan_key
          , rcd.reporting_month
          , to_number(to_char(rcd.reporting_month, 'YYYYMMDD'))
             as reporting_date_key
@@ -227,9 +227,10 @@ begin
          on ch.candidate_id = rcd.candidate_id
       inner join dim_review_rule drr
          on rcd.rule_version_id = drr.rule_version_id
-      inner join dim_loan_key_map km
+      inner join dim_loan km
          on
-            rcd.data_source = km.data_source
+            rcd.source_release_id = km.release_id
+            and rcd.data_source = km.data_source
             and rcd.loan_identifier = km.loan_identifier
       left join assign_ranked ar
          on ch.case_id = ar.case_id and ar.rn = 1
@@ -248,7 +249,7 @@ begin
          , rule_version_key = s.rule_version_key
          , data_source = s.data_source
          , loan_identifier = s.loan_identifier
-         , loan_durable_key = s.loan_durable_key
+         , loan_key = s.loan_key
          , reporting_month = s.reporting_month
          , reporting_date_key = s.reporting_date_key
          , source_release_id = s.source_release_id
@@ -271,7 +272,7 @@ begin
    when not matched then
       insert (
          case_id, case_number, candidate_id, rule_version_key, data_source
-         , loan_identifier, loan_durable_key, reporting_month
+         , loan_identifier, loan_key, reporting_month
          , reporting_date_key, source_release_id, current_status
          , opened_by_user_id, current_assignee_user_id, opened_at
          , opened_date_key, first_assigned_at, first_in_review_at
@@ -281,7 +282,7 @@ begin
       )
       values (
          s.case_id, s.case_number, s.candidate_id, s.rule_version_key
-         , s.data_source, s.loan_identifier, s.loan_durable_key
+         , s.data_source, s.loan_identifier, s.loan_key
          , s.reporting_month, s.reporting_date_key, s.source_release_id
          , s.current_status, s.opened_by_user_id, s.current_assignee_user_id
          , s.opened_at, s.opened_date_key, s.first_assigned_at

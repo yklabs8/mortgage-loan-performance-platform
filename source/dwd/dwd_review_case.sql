@@ -1,7 +1,7 @@
 -- Name: dwd_review_case.sql
 -- Purpose: create the review case fact table dwd_review_case: an accumulating snapshot fact table with one row per case;
 --          each step a case takes (assign, start review, decide, close) fills the matching date; merged incrementally by timestamp in cdc_review
--- Requires: dim_date, dim_review_rule, dim_loan_key_map, dim_case_status, dim_review_user_identity exist
+-- Requires: dim_date, dim_review_rule, dim_loan, dim_case_status, dim_review_user_identity exist
 -- Called by: scripts/run_sql.sh source/dwd/dwd_review_case.sql (run once)
 
 create table dwd_review_case (
@@ -11,7 +11,7 @@ create table dwd_review_case (
    , rule_version_key number not null
    , data_source varchar2(3) not null
    , loan_identifier varchar2(12) not null
-   , loan_durable_key number not null
+   , loan_key number not null
    , reporting_month date not null
    , reporting_date_key number(8) not null
    , source_release_id varchar2(10) not null
@@ -36,8 +36,8 @@ create table dwd_review_case (
    , constraint dwd_review_case_reopened_ck check (was_reopened in ('Y', 'N'))
    , constraint drc_drr_fk foreign key (rule_version_key)
    references dim_review_rule (rule_version_key)
-   , constraint drc_dlkm_fk foreign key (loan_durable_key)
-   references dim_loan_key_map (loan_durable_key)
+   , constraint drc_dl_fk foreign key (loan_key)
+   references dim_loan (loan_key)
    , constraint drc_dd_reporting_fk foreign key (reporting_date_key)
    references dim_date (date_key)
    , constraint drc_dd_opened_fk foreign key (opened_date_key)
@@ -60,7 +60,7 @@ comment on column dwd_review_case.candidate_id is 'OLTP candidate ID';
 comment on column dwd_review_case.rule_version_key is 'Rule version that selected the candidate (surrogate key of dim_review_rule, SCD2)';
 comment on column dwd_review_case.data_source is 'Agency: FRE';
 comment on column dwd_review_case.loan_identifier is 'The agency''s own loan number';
-comment on column dwd_review_case.loan_durable_key is 'Durable loan key (dim_loan_key_map): stable across releases';
+comment on column dwd_review_case.loan_key is 'Loan dimension key for the source release';
 comment on column dwd_review_case.reporting_month is 'Month that triggered the review';
 comment on column dwd_review_case.reporting_date_key is 'Date key of the triggering month (dim_date)';
 comment on column dwd_review_case.source_release_id is 'Warehouse release used for selection';
