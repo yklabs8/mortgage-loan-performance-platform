@@ -42,7 +42,7 @@ import com.loandw.review.service.ReviewService;
  * Automated tests of the web application: one test per security requirement, plus a full workflow.
  * Connects to real Oracle (OLTP tables, triggers, review_api are all real); each test runs in one transaction that is fully rolled back, leaving no test data.
  * Test data: a dedicated TEST candidate referencing a sample loan, to verify the CDC flow back; the candidate reference procedure is not called.
- * Run: scripts/12_run_app.sh test
+ * Run: scripts/11_run_app.sh test
  */
 @Tag("db")
 @org.springframework.test.context.ActiveProfiles("test")

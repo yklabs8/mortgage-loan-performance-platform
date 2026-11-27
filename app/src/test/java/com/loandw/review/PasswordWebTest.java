@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Self-service password change and lockout after repeated wrong passwords.
  * Connects to the test database; each test runs in one transaction that is rolled back, so demo account passwords and lock state are unchanged.
- * Run: scripts/12_run_app.sh test
+ * Run: scripts/11_run_app.sh test
  */
 @Tag("db")
 @org.springframework.test.context.ActiveProfiles("test")

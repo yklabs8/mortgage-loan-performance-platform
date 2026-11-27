@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Name: 12_run_app.sh
+# Name: 11_run_app.sh
 # Purpose: start the review web application (app/, Spring Boot) at http://localhost:8081 ; Ctrl+C stops it
 #          First builds the jar, then runs it with java -jar
 #          The run log is also written to logs/review-app.log (write-operation log and error IDs are there)
-# Usage: scripts/12_run_app.sh            start the web application
-#        scripts/12_run_app.sh test       run only the web automated tests (mvn test; ordinary fixtures roll back, concurrency fixtures are cleaned by ID)
-# Requires: database started (0_start_db.sh); Java 17, Maven; demo user passwords set (11_set_demo_passwords.sh, plain text in app/demo-users.local.txt);
-#           web account loan_app created (13_create_app_user.sh); tests also need loan_test (15_create_test_user.sh)
+# Usage: scripts/11_run_app.sh            start the web application
+#        scripts/11_run_app.sh test       run only the web automated tests (mvn test; ordinary fixtures roll back, concurrency fixtures are cleaned by ID)
+# Requires: database started (0_start_db.sh); Java 17, Maven; demo user passwords set (10_set_demo_passwords.sh, plain text in app/demo-users.local.txt);
+#           web account loan_app created (8_create_app_user.sh); tests also need loan_test (7_create_test_user.sh)
 # Called by: run manually
 # Note: database passwords are read only from the user's private file,
 #       placed only in this process's LOAN_DW_DB_PASSWORD, never in the repository or on the command line

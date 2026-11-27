@@ -3,7 +3,7 @@
   Name: pom.xml (review web application)
   Purpose: Spring Boot 4.1.1 + Spring MVC + Thymeleaf pages + Spring Security login and role-based authorization + parameterized JDBC writes to OLTP; candidates are published by candidate_publish
   Dependency names follow start.spring.io (Spring Boot 4 splits the starters, and tests are split by module too); Java 17
-  Called by: scripts/12_run_app.sh (run and test)
+  Called by: scripts/11_run_app.sh (run and test)
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -22,7 +22,7 @@
 
   <properties>
     <java.version>17</java.version>
-    <!-- Passed with -D by scripts/12_run_app.sh when packaging; unknown when mvn is run directly -->
+    <!-- Passed with -D by scripts/11_run_app.sh when packaging; unknown when mvn is run directly -->
   </properties>
 
   <dependencies>

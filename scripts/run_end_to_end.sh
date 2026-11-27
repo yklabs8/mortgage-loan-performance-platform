@@ -41,7 +41,7 @@ done
 scripts/run_sql.sh source/ods/gather_ods_stats.sql
 scripts/run_sql.sh checks/dq_ods.sql "release_id=$release"
 run_id=$(.venv/bin/python python/etl_log.py start release "$release")
-scripts/2_load_dw_release.sh "$release"
+scripts/9_load_dw_release.sh "$release"
 .venv/bin/python python/etl_log.py end "$run_id" SUCCESS
 
 step "3. select and publish review candidates for $month"
@@ -50,8 +50,8 @@ scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
 .venv/bin/python python/candidate_import.py "$release" "$month"
 
 step "4. review one case in the web application"
-scripts/11_set_demo_passwords.sh
-SERVER_PORT=8091 scripts/12_run_app.sh > logs/e2e_app.log 2>&1 &
+scripts/10_set_demo_passwords.sh
+SERVER_PORT=8091 scripts/11_run_app.sh > logs/e2e_app.log 2>&1 &
 app_pid=$!
 trap 'pkill -P "$app_pid" 2>/dev/null || true; kill "$app_pid" 2>/dev/null || true' EXIT
 for _ in $(seq 1 120); do

@@ -4,7 +4,7 @@
 #          1. Create loan_oltp and loan_test (scripts 14 and 15) and the login-only web account loan_app
 #          2. Deploy the objects below, each as its owner
 #          3. Mark the database as a TEST environment (write tests refuse to run anywhere else) and grant the cross-account reads
-#          4. Grow the USERS tablespace file to 8 GB if smaller (four sample vintages and the 500 MiB the candidate step keeps free), then grant and verify the web account (scripts/13_create_app_user.sh, which ends with the least-privilege test)
+#          4. Grow the USERS tablespace file to 8 GB if smaller (four sample vintages and the 500 MiB the candidate step keeps free), then grant and verify the web account (scripts/8_create_app_user.sh, which ends with the least-privilege test)
 # Usage: scripts/5_create_schema.sh
 # Requires: ODS objects created (2_create_ods.sh); passwords for loan_oltp, loan_app, and loan_test saved with python/password_store.py set
 # Note: run once on a new development database; it does not upgrade an existing installation
@@ -13,8 +13,8 @@ set -euo pipefail  # stop immediately if any step fails
 cd "$(dirname "$0")/.."  # repository root
 container=$(.venv/bin/python python/database_target.py container)  # container name
 
-scripts/14_create_oltp_user.sh
-scripts/15_create_test_user.sh
+scripts/6_create_oltp_user.sh
+scripts/7_create_test_user.sh
 pw=$(.venv/bin/python python/password_store.py loan_app)  # web account password from the private file
 docker exec -i "$container" sqlplus -s / as sysdba <<SQL
 whenever sqlerror exit sql.sqlcode
@@ -124,7 +124,7 @@ end;
 /
 exit
 SQL
-scripts/13_create_app_user.sh
+scripts/8_create_app_user.sh
 for owner in loan_dw loan_oltp loan_test; do  # no invalid object may remain
   ORACLE_USER="$owner" scripts/run_sql.sh checks/check_invalid_objects.sql > /dev/null
 done

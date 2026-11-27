@@ -88,7 +88,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
    ```bash
    scripts/run_sql.sh checks/dq_ods.sql "release_id=$RELEASE"
    RUN_ID=$(.venv/bin/python python/etl_log.py start release "$RELEASE")
-   scripts/2_load_dw_release.sh "$RELEASE"
+   scripts/9_load_dw_release.sh "$RELEASE"
    .venv/bin/python python/etl_log.py end "$RUN_ID" SUCCESS
    ```
 
@@ -107,11 +107,11 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
     With the four sample years of R47 and June 2009, 466 candidates are published (from the 2006 and 2007 vintages; the later two had not yet been originated).
 
-10. Run the review application, then capture its changes into the warehouse. `11_set_demo_passwords.sh` writes random passwords for `analyst_demo` and `manager_demo` to `app/demo-users.local.txt` (not in git). Open `http://localhost:8081`, sign in as the manager, open a case from Review Candidates, assign it to the analyst, sign in as the analyst to add a note, then close or escalate it as the manager. The monthly report is recomputed from the warehouse, so run the extraction after working in the application, then reconcile the warehouse with OLTP.
+10. Run the review application, then capture its changes into the warehouse. `10_set_demo_passwords.sh` writes random passwords for `analyst_demo` and `manager_demo` to `app/demo-users.local.txt` (not in git). Open `http://localhost:8081`, sign in as the manager, open a case from Review Candidates, assign it to the analyst, sign in as the analyst to add a note, then close or escalate it as the manager. The monthly report is recomputed from the warehouse, so run the extraction after working in the application, then reconcile the warehouse with OLTP.
 
     ```bash
-    scripts/11_set_demo_passwords.sh
-    scripts/12_run_app.sh
+    scripts/10_set_demo_passwords.sh
+    scripts/11_run_app.sh
     # in another terminal, after using the application:
     scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
     scripts/run_sql.sh source/dwd/run_cdc_review.sql
@@ -159,7 +159,7 @@ Python tests cover ODS loading and exchange, candidate selection, transaction ro
 Web application tests (security requirements, full workflow from candidate to monthly report, concurrent decisions, password change and lockout, error IDs); they use the test account `loan_test` and roll back:
 
 ```bash
-scripts/12_run_app.sh test
+scripts/11_run_app.sh test
 ```
 
 SQL tests. The five suites below use [utPLSQL](https://github.com/utPLSQL/utPLSQL) v3.2.3, installed into the database with grants for `loan_dw`, `loan_oltp`, and `loan_test`; each file is deployed first and then run. The framework installation must also grant `create procedure` to `loan_test`, so this dedicated test account can compile its own test packages. Run `grant create procedure to loan_test;` as an administrator in `FREEPDB1` before deploying the suites:

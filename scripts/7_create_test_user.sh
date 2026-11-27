@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Name: 15_create_test_user.sh
+# Name: 7_create_test_user.sh
 # Purpose: create loan_test, the account dedicated to cross-schema rollback tests; the production web application still uses the least-privilege loan_app.
-# Usage: scripts/15_create_test_user.sh
+# Usage: scripts/7_create_test_user.sh
 # Requires: Oracle FREEPDB1 started; password saved in the user's private file.
 # Called by: run once when setting up the split OLTP schema; object grants are in source/ops/grant_*_to_test.sql.
 set -euo pipefail

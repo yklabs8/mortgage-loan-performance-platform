@@ -1,5 +1,5 @@
 # Name: application.yml (configuration of the review web application)
-# The database password is not here: scripts/12_run_app.sh reads it from the private file and passes it to the application only through the process variable LOAN_DW_DB_PASSWORD
+# The database password is not here: scripts/11_run_app.sh reads it from the private file and passes it to the application only through the process variable LOAN_DW_DB_PASSWORD
 spring:
   # Interface text: messages.properties; never falls back to the computer's system language
   messages:

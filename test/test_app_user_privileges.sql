@@ -5,8 +5,8 @@
 --                       reading ODS, underlying ADS, or quality tables (ORA-00942: to it these tables "do not exist"), creating its own tables (ORA-01031)
 --          Allowed writes are verified with temporary fixtures, and everything is rolled back at the end
 -- Usage: ORACLE_USER=loan_app scripts/run_sql.sh test/test_app_user_privileges.sql owner=loan_dw
--- Requires: scripts/13_create_app_user.sh has run (loan_app created and granted; password read from the private file outside the repository)
--- Called by: scripts/13_create_app_user.sh
+-- Requires: scripts/8_create_app_user.sh has run (loan_app created and granted; password read from the private file outside the repository)
+-- Called by: scripts/8_create_app_user.sh
 
 -- Unqualified table names resolve in the platform user's schema (same as the web connection settings, see application.yml)
 alter session set current_schema = &owner;

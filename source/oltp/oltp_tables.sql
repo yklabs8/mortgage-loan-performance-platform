@@ -242,7 +242,7 @@ comment on column app_user.full_name is 'Full name';
 comment on column app_user.is_active is 'Active: Y / N';
 comment on column app_user.created_at is 'Creation time (for CDC)';
 comment on column app_user.updated_at is 'Last modification time, maintained by trigger (for CDC)';
-comment on column app_user.password_hash is 'BCrypt hash of the login password; plain text is never stored. Demo user passwords are generated randomly by scripts/11_set_demo_passwords.sh';
+comment on column app_user.password_hash is 'BCrypt hash of the login password; plain text is never stored. Demo user passwords are generated randomly by scripts/10_set_demo_passwords.sh';
 comment on table app_role is 'OLTP: role reference table, only ANALYST and MANAGER';
 comment on column app_role.role_id is 'Role ID';
 comment on column app_role.role_code is 'Role code: ANALYST / MANAGER';

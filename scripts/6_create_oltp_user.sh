@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Name: 14_create_oltp_user.sh
+# Name: 6_create_oltp_user.sh
 # Purpose: create the separate OLTP user loan_oltp, granted only what it needs to create business objects.
-# Usage: scripts/14_create_oltp_user.sh
+# Usage: scripts/6_create_oltp_user.sh
 # Requires: Oracle container started; the administrator can log in to FREEPDB1 as sysdba inside the container.
 #!/usr/bin/env bash
 set -euo pipefail

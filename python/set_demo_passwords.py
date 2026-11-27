@@ -6,7 +6,7 @@ The database stores only BCrypt hashes; the plain text goes only to this local f
 which you open yourself. Every run sets new passwords. Hashes are made with htpasswd ($2y$ format, accepted by Spring Security).
 Requires: python/db.py; app_user has password_hash and the lockout columns.
 Changing passwords also clears the lockout, so this also rescues a demo account locked after repeated wrong passwords.
-Called by: scripts/11_set_demo_passwords.sh.
+Called by: scripts/10_set_demo_passwords.sh.
 """
 
 import secrets  # random passwords (cryptographically secure random numbers)
