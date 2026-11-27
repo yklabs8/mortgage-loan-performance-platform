@@ -1,7 +1,7 @@
 -- Name: grant_oltp_to_dw.sql
 -- Purpose: grant, table by table, the read-only OLTP access the warehouse sync procedures need.
 -- Usage: ORACLE_USER=loan_oltp scripts/run_sql.sh source/ops/grant_oltp_to_dw.sql
--- Requires: the 13 loan_oltp tables exist
+-- Requires: the referenced OLTP tables exist
 -- Called by: deployment of the separate OLTP schema, run by loan_oltp
 
 grant select on review_rule to loan_dw;

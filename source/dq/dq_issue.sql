@@ -1,5 +1,6 @@
 -- dq_issue.sql
--- Dq issue. See docs/metric_definitions.md for analytical definitions.
+-- Purpose: define quality issues and quarantined source rows.
+-- Called by: scripts/5_create_schema.sh
 create table dq_issue (
    issue_id number generated always as identity
    , run_id number not null

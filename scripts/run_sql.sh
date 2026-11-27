@@ -21,18 +21,9 @@ done
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 container=$("$script_dir/../.venv/bin/python" "$script_dir/../python/database_target.py" container)
 pw=$("$script_dir/../.venv/bin/python" "$script_dir/../python/password_store.py" "$db_user")
-repo_dir="$script_dir/.."
-code_commit=""
-if [ -z "$(git -C "$repo_dir" status --porcelain --untracked-files=normal)" ]; then
-  code_commit=$(git -C "$repo_dir" rev-parse HEAD)
-fi
-metric_sha=$(shasum -a 256 "$repo_dir/docs/metric_definitions.md" | cut -d ' ' -f 1)
-
 {  # the lines below are concatenated and passed to sqlplus together
   echo "whenever sqlerror exit sql.sqlcode"  # exit at the first SQL error and return its code
   echo "connect $db_user/\"$pw\"@//localhost:1521/FREEPDB1"  # supplied only through stdin
-  printf "begin dbms_session.set_identifier('%s'); dbms_application_info.set_client_info('%s'); end;\n/\n" \
-    "$code_commit" "$metric_sha"  # the commit is recorded only when the working tree is clean; the metric file SHA is taken from its actual bytes
   echo "set verify off"  # do not show substitution-variable replacement
   echo "set sqlblanklines on"  # allow blank lines inside a statement (otherwise a blank line ends the statement)
   echo "set pagesize 200 linesize 200 tab off"  # output layout: 200 lines per page, 200 characters per line

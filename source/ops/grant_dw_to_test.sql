@@ -2,7 +2,7 @@
 -- Purpose: minimum privileges for cross-schema rollback tests to read warehouse results and call warehouse procedures.
 -- Usage: scripts/run_sql.sh source/ops/grant_dw_to_test.sql
 -- Requires: loan_test and the warehouse review objects exist
--- Called by: test setup of the split OLTP schema, run by loan_dw
+-- Called by: test setup of the end-to-end test schema, run by loan_dw
 
 grant select on dim_loan to loan_test;
 grant select on dwd_loan_monthly_perf to loan_test;

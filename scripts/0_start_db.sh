@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Name: 0_start_db.sh
 # Purpose: start the Oracle container in Docker and wait until the database is ready
-# Usage: scripts/0_start_db.sh (container name defaults to oracle-db; override with ORACLE_CONTAINER)
+# Usage: scripts/0_start_db.sh (container selected by LOAN_DW_TARGET; default DEMO)
 # Requires: Docker Desktop running; the container already exists (see docs/setup.md)
 # Called by: run manually before any table-creation or loading script
 set -euo pipefail  # stop immediately if any step fails

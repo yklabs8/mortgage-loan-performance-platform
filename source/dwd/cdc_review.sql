@@ -9,7 +9,7 @@
 --          - updated_at is the moment of modification, not of commit: a row changed at 10:00 but committed at 10:05 is invisible to the 10:03 run,
 --            and the next run, reading from "watermark - 10 minutes", picks it up. The overlap window must be longer than the longest transaction
 --          - Rows in the overlap window are read twice, so writes use merge (by case ID and history ID) and give the same result however often they are read
---          Deletes: OLTP has no path that deletes a case (review_api has none and foreign keys forbid it), so deletes are not captured;
+--          Deletes: the Java service exposes no case deletion, and foreign keys protect dependent records, so deletes are not captured;
 --          if someone deleted rows directly, the reconciliation in checks/dq_review_cdc.sql would notice (OLTP and warehouse case counts differ)
 --          Data is changed only through the review service: assigning, adding a note, and deciding all update the case row (and its updated_at),
 --          so cases only need risk_review_case.updated_at

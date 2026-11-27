@@ -39,9 +39,7 @@ for year in "$@"; do
 done
 scripts/run_sql.sh source/ods/gather_ods_stats.sql
 scripts/run_sql.sh checks/dq_ods.sql "release_id=$release"
-run_id=$(.venv/bin/python python/etl_log.py start release "$release")
 scripts/9_load_dw_release.sh "$release"
-.venv/bin/python python/etl_log.py end "$run_id" SUCCESS
 
 step "3. select and publish review candidates for $month"
 scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
@@ -64,6 +62,6 @@ step "5. capture review changes and rebuild the monthly review report"
 scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
 scripts/run_sql.sh source/dwd/run_cdc_review.sql
 scripts/run_sql.sh checks/dq_review_cdc.sql
-scripts/run_sql.sh checks/e2e_review_report.sql
+scripts/run_sql.sh test/e2e_review_report.sql
 
 step "End-to-end test passed"

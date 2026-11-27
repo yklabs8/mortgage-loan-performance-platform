@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Name: 5_create_schema.sh
 # Purpose: create the review accounts and every warehouse, review (OLTP), change-capture object on a fresh database, in dependency order:
-#          1. Create loan_oltp and loan_test (scripts 6 and 7) and the login-only web account loan_app
+#          1. Create loan_oltp and, on E2E only, loan_test (scripts 6 and 7) and the login-only web account loan_app
 #          2. Deploy the objects below, each as its owner
 #          3. Grant the cross-account reads
-#          4. Grow the USERS tablespace file to 8 GB if smaller (four sample vintages and the 500 MiB the candidate step keeps free), then grant the web account (scripts/8_create_app_user.sh)
+#          4. Grant the least-privilege web account (scripts/8_create_app_user.sh)
 # Usage: scripts/5_create_schema.sh
-# Requires: ODS objects created (2_create_ods.sh); passwords for loan_oltp, loan_app, and loan_test saved with python/password_store.py set
+# Requires: ODS objects created (2_create_ods.sh); passwords for loan_oltp and loan_app (also loan_test on E2E) saved with python/password_store.py set
 # Note: run once on a new development database; it does not upgrade an existing installation
 set -euo pipefail  # stop immediately if any step fails
 
@@ -14,7 +14,9 @@ cd "$(dirname "$0")/.."  # repository root
 container=$(.venv/bin/python python/database_target.py container)  # container name
 
 scripts/6_create_oltp_user.sh
-scripts/7_create_test_user.sh
+if [ "${LOAN_DW_TARGET:-}" = "E2E" ]; then
+  scripts/7_create_test_user.sh
+fi
 pw=$(.venv/bin/python python/password_store.py loan_app)  # web account password from the private file
 docker exec -i "$container" sqlplus -s / as sysdba <<SQL
 whenever sqlerror exit sql.sqlcode
@@ -33,9 +35,9 @@ exit
 SQL
 
 steps=(
-  "loan_dw checks/dq_check_result.sql"
-  "loan_dw checks/dq_issue.sql"
-  "loan_dw checks/dq_ods_ready.sql"
+  "loan_dw source/dq/dq_check_result.sql"
+  "loan_dw source/dq/dq_issue.sql"
+  "loan_dw source/dq/dq_ods_ready.sql"
   "loan_dw source/dim/dim_date.sql"
   "loan_dw source/dim/dim_geography.sql"
   "loan_dw source/dim/dim_servicer.sql"
@@ -69,7 +71,7 @@ steps=(
   "loan_oltp source/oltp/candidate_delivery.sql"
   "loan_oltp source/ops/grant_oltp_to_dw.sql"
   "loan_dw source/ops/grant_dw_to_oltp.sql"
-  "loan_oltp source/oltp/review_api.sql"
+  "loan_oltp source/oltp/dlq_status.sql"
   "loan_oltp source/oltp/candidate_publish.sql"
   "loan_dw source/dim/load_dim_date.sql"
   "loan_dw source/dim/load_dim_delinquency_status.sql"
@@ -96,9 +98,10 @@ steps=(
   "loan_dw source/ads/load_ads_vintage_dlq60_curve.sql"
   "loan_dw source/ads/load_ads_vintage_dlq60_segment.sql"
   "loan_dw source/rpt/rpt_views.sql"
-  "loan_dw source/ops/grant_dw_to_test.sql"
-  "loan_oltp source/ops/grant_oltp_to_test.sql"
 )
+if [ "${LOAN_DW_TARGET:-}" = "E2E" ]; then
+  steps+=("loan_dw source/ops/grant_dw_to_test.sql" "loan_oltp source/ops/grant_oltp_to_test.sql")
+fi
 for step in "${steps[@]}"; do  # each entry is "owner file"
   owner="${step%% *}"
   file="${step#* }"
@@ -106,24 +109,10 @@ for step in "${steps[@]}"; do  # each entry is "owner file"
   ORACLE_USER="$owner" scripts/run_sql.sh "$file" > /dev/null
 done
 
-# Candidate publication stops unless USERS has at least 500 MiB free; a new Oracle Free database starts with a small USERS file, so grow it to 8 GB, enough for the four sample vintages
-docker exec -i "$container" sqlplus -s / as sysdba <<'SQL'
-whenever sqlerror exit sql.sqlcode
-alter session set container = FREEPDB1;
-declare
-   l_file varchar2(1000);
-   l_bytes number;
-begin
-   select file_name, bytes into l_file, l_bytes from dba_data_files where tablespace_name = 'USERS';
-   if l_bytes < 8589934592 then
-      execute immediate 'alter database datafile ' || dbms_assert.enquote_literal(l_file) || ' resize 8g';
-   end if;
-end;
-/
-exit
-SQL
 scripts/8_create_app_user.sh
-for owner in loan_dw loan_oltp loan_test; do  # no invalid object may remain
+owners=(loan_dw loan_oltp)
+if [ "${LOAN_DW_TARGET:-}" = "E2E" ]; then owners+=(loan_test); fi
+for owner in "${owners[@]}"; do  # no invalid object may remain
   ORACLE_USER="$owner" scripts/run_sql.sh checks/check_invalid_objects.sql > /dev/null
 done
 echo "Schema created: warehouse, review database, change capture"

@@ -1,8 +1,8 @@
 # Loan-Review System (OLTP) Design
 
-Design and implementation of the loan-review system: 14 tables in third normal form (3NF), plus candidate delivery tables. Review candidates are selected from warehouse data and their review is recorded in separate OLTP tables.
+Design and implementation of the loan-review system: 20 tables covering normalized review records, publication evidence, and operational control. Review candidates are selected from warehouse data and their review is recorded in separate OLTP tables.
 
-Current stage: implemented. `source/oltp/oltp_tables.sql` creates all 14 tables with their constraints, `oltp_triggers.sql` maintains timestamps, enforces permitted status transitions, and writes status history, and `candidate_delivery.sql` adds the delivered candidates and one evidence record per candidate. The case operations, role checks, and login are in the Spring Boot application (`app/`); changes flow back to the warehouse through timestamp-based CDC (`source/dwd/cdc_review.sql`). Checked table DDL and the existing diagram images are in `docs/model/`; the required diagram refresh is described in the README's Data models section.
+Current stage: implemented. `source/oltp/oltp_tables.sql` creates 14 core and user-change tables with their constraints, `source/oltp/oltp_triggers.sql` maintains timestamps, enforces permitted status transitions, and writes status history, and `source/oltp/candidate_delivery.sql` adds four permanent publication tables and two transaction-local staging tables, with one evidence record per candidate. The case operations, role checks, and login are in the Spring Boot application (`app/`); changes flow back to the warehouse through timestamp-based CDC (`source/dwd/cdc_review.sql`). Checked table DDL and the existing diagram images are in `docs/model/`; the required diagram refresh is described in the README's Data models section.
 
 ## 1. Where the business process comes from
 
@@ -13,7 +13,7 @@ This workflow is a simplified demonstration designed for this platform; it is no
 
 Salesforce also documents [CaseHistory](https://developer.salesforce.com/docs/atlas.en-us.264.0.object_reference.meta/object_reference/sforce_api_objects_casehistory2.htm). These references inform the case-management pattern; they are not a specification for this application's behavior. Specific regulatory and servicer rules would need to be checked against their original texts before being added.
 
-The candidate rule in the design compares successive monthly delinquency statuses and selects loans that newly reach 60 or more days delinquent. The monthly file provides the status field; the threshold is an internal business rule, not an official rule. Candidate selection and publication run in `candidate_publish.publish_month(release, reporting_month)` (`source/oltp/candidate_publish.sql`). The procedure holds the publication lock, selects candidates and up to 13 months of evidence into one ordered snapshot, and computes its SHA-256 digest. The delivery ledger assigns an identity `delivery_id` and uniquely identifies the release, reporting month, and rule version. A repeated published collection returns immediately if its digest matches and raises an error if it differs. The procedure writes `PREPARING`, candidates, evidence, and evidence months in one transaction, then marks the delivery `PUBLISHED` and commits. An error rolls back the transaction; an autonomous transaction records `FAILED` and the error without overwriting a published delivery, and the original error is raised again.
+The candidate rule in the design compares successive monthly delinquency statuses and selects loans that newly reach 60 or more days delinquent. The monthly file provides the status field; the threshold is an internal business rule, not an official rule. Candidate selection and publication run in `candidate_publish.publish_month(release, reporting_month)` (`source/oltp/candidate_publish.sql`). The procedure holds the publication lock, stores candidates with evidence and up to 13 months of history in two transaction-local temporary tables, and computes SHA-256 from their ordered, length-prefixed values. The delivery ledger assigns an identity `delivery_id` and uniquely identifies the release, reporting month, and rule version. A repeated published collection returns immediately if its digest matches and raises an error if it differs. The procedure writes `PREPARING`, candidates, evidence, and evidence months in one transaction, then marks the delivery `PUBLISHED` and commits. An error rolls back the transaction; an autonomous transaction records `FAILED` and the error without overwriting a published delivery, and the original error is raised again.
 
 ## 2. Business process
 
@@ -33,11 +33,11 @@ The design has two roles: the **Analyst** reviews cases and writes notes; the **
 
 ![OLTP entity-relationship model](img/oltp_er.png)
 
-The diagram shows the 14 tables and their columns. PK = primary key, FK = foreign key, UK = unique key, `*` = mandatory (NOT NULL). Crow's-foot notation: `|` one, `o` zero (optional), `<` many. Where a table has several foreign keys to the same table, the line is labeled with the column (for example `assignee` and `assigned_by`).
+The diagram shows all 20 tables and their columns. PK = primary key, FK = foreign key, UK = unique key, `*` = mandatory (NOT NULL). Crow's-foot notation: `|` one, `o` zero (optional), `<` many. Where a table has several foreign keys to the same table, the line is labeled with the column (for example `assignee` and `assigned_by`).
 
-## 4. Logical and relational model (14 tables)
+## 4. Logical and relational model (20 tables)
 
-All 14 tables are implemented. The candidate delivery tables (`review_candidate_delivery`, `review_evidence`, `review_evidence_month`) are added by `source/oltp/candidate_delivery.sql`.
+All 18 permanent tables and two transaction-local temporary tables are implemented. The publication tables (`review_candidate_delivery`, `review_evidence`, `review_evidence_month`, `review_candidate_publish_lock`) are added by `source/oltp/candidate_delivery.sql`.
 
 | Table | Primary key | Business unique key | Description |
 |---|---|---|---|
@@ -54,6 +54,13 @@ All 14 tables are implemented. The candidate delivery tables (`review_candidate_
 | `case_annotation` | annotation_id | — | Notes |
 | `case_status_history` | status_event_id | — | Status history, append-only |
 | `review_decision` | decision_id | — | Manager decisions, append-only |
+| `user_change_event` | event_id | — | Append-only user changes for warehouse user history |
+| `review_candidate_delivery` | delivery_id | (source_release_id, reporting_month, rule_version_id) | Publication digest, status, error, and timestamps |
+| `review_evidence` | evidence_id | candidate_id | Immutable loan and rule snapshot; references candidate and delivery |
+| `review_evidence_month` | (evidence_id, monthly_reporting_period) | — | Monthly performance history; references evidence |
+| `review_candidate_publish_lock` | lock_id | — | Singleton row serializing candidate publication |
+| `review_candidate_stage` | (rule_version_id, data_source, loan_identifier, reporting_month) | — | Transaction-local candidate and evidence snapshot; cleared on commit |
+| `review_evidence_month_stage` | (data_source, loan_identifier, monthly_reporting_period) | — | Transaction-local monthly history; cleared on commit |
 
 ## 5. Design rationale
 

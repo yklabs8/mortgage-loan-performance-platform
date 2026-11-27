@@ -60,9 +60,9 @@ Each analysis is also split by nine loan attributes such as credit score and loa
 
 ## Data models
 
-The installed database has 41 warehouse tables and 18 review tables, including staging and operational tables. The application and test accounts own no tables. Installation scripts also deploy views, procedures, triggers, grants, and seed data.
+The installed database has 41 warehouse tables and 20 review tables (18 permanent and two transaction-local staging tables), including staging and operational tables. The application and test accounts own no tables. Installation scripts also deploy views, procedures, triggers, grants, and seed data.
 
-The table DDL and six logical and relational diagram images in `docs/model/` need to be refreshed in Data Modeler from the installed schema. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates. Staging and operational tables have separate relational views.
+The table DDL in `docs/model/` matches the installed schema. The eight enterprise, logical, and relational diagram images need to be refreshed in Data Modeler. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates. Staging and operational tables have separate relational views.
 
 Review application (OLTP):
 
@@ -86,7 +86,7 @@ Vintage delinquency dashboard with quarter curves and the month-36 attribute com
 
 ## Status
 
-Updated at each milestone. As of November 26, 2026, Milestones 1–6 are Done. The empty-database rerun passed with exit code 0 in 18 minutes 30.2 seconds, and the eight dashboard checks passed. The table DDL matches the trimmed schema; the logical and relational images need a refresh in Data Modeler.
+Updated at each milestone. As of November 27, 2026, Milestones 1–6 are Done. The empty-database rerun passed with exit code 0 in 15 minutes 27 seconds, and the eight dashboard checks passed. The table DDL matches the installed schema; the logical and relational images need a refresh in Data Modeler.
 
 | # | Milestone | Main deliverables | Target date | Status |
 |---|---|---|---|---|
@@ -100,27 +100,28 @@ Updated at each milestone. As of November 26, 2026, Milestones 1–6 are Done. T
 
 ## Future work
 
-Distributed processing remains an option for a substantially larger historical workload, after measuring its resource and throughput requirements. The samples use one release; cross-release durable keys, comparing corrected releases, recomputing changed loans, and calculation-level lineage are deferred until multiple releases are needed.
+Distributed processing remains an option for a substantially larger historical workload, after measuring its resource and throughput requirements. The samples use one release; cross-release persistent keys, comparing corrected releases, recomputing changed loans, and calculation-level lineage are deferred until multiple releases are needed.
 
 ## Repository layout
 
 ```text
 scripts/       Oracle setup, ODS deployment, warehouse loads, external-table loading, accounts, web application, end-to-end test
-python/        Database access, archive checks, run logs, candidate publication, dashboard export
+python/        Database access, archive checks, run logs, dashboard export
 source/ods/    Two source tables, stages, exchange procedure, load-event ledger, external tables
 source/dim/    Date, loan, geography, servicer, status/code, review rule (SCD2) and review user (SCD2) dimensions
 source/dwd/    Partitioned monthly fact, release loading, review case facts and CDC procedure
 source/dws/    Per-loan performance and modification summaries
 source/ads/    Three analyses, five segmented outputs, monthly review report
+source/dq/     Quality run/results and issue/quarantine tables, ODS readiness view
 source/rpt/    Read-only report views
-source/oltp/   Review tables, triggers, seed data, candidate delivery tables, candidate selection procedure
-source/ops/    Account grants, environment marker, run log
+source/oltp/   Review tables, triggers, seed data, candidate delivery and temporary staging tables, delinquency conversion function, publication procedure
+source/ops/    Account grants and pipeline run log
 app/           Review web application (Spring Boot, Thymeleaf, Spring Security) and its tests
-checks/        Source/detail quality, issue/quarantine records, freshness gate, CDC reconciliation, object checks, space by layer
+checks/        Source/detail quality, load gate, CDC reconciliation, invalid-object checks
 test/          Database tests for loaders, review workflow, CDC, report, dimensions, privileges, candidate selection and publication; end-to-end review walk-through
 docs/          Setup steps, metric definitions, source-field map, review design, manifest, images
 docs/model/    Enterprise, logical, and relational diagrams and checked table DDL
-dashboards/    Tableau workbook of the three analyses
+dashboards/    Tableau workbook with four dashboards and eight charts
 ```
 
 ## Run it locally

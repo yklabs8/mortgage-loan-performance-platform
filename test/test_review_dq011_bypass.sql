@@ -54,10 +54,10 @@ begin
          = add_months(p.monthly_reporting_period, -1)
    where
       p.release_id = 'R47' and p.monthly_reporting_period = date '2020-06-01'
-      and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+      and loan_oltp.dlq_status.dlq_level(p.current_loan_delinquency_status)
       >= r.min_delinquency_status
       and coalesce(
-         loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status), 0
+         loan_oltp.dlq_status.dlq_level(prev.current_loan_delinquency_status), 0
       )
       < r.min_delinquency_status
       and not exists (

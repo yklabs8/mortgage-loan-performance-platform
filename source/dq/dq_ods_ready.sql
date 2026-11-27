@@ -1,7 +1,7 @@
 -- Name: dq_ods_ready.sql
 -- Purpose: expose, per release, only the latest ODS check run that is complete (every current rule ran), passed, and is later than the last load.
 -- Requires: dq_run, dq_check_result, dq_issue, dq_quarantine, ods_load_event.
--- Called by: detail loading, warehouse reconciliation, the load entry check.
+-- Called by: scripts/5_create_schema.sh; read by checks/require_dq_ods.sql and warehouse loading.
 
 create or replace view dq_ods_ready_run as
 with latest_runs as (

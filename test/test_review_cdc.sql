@@ -8,7 +8,7 @@
 --          to the extraction both look the same, a row whose timestamp falls in an already-read range and that was not read before
 --          Everything is rolled back at the end (OLTP test data, warehouse rows, watermarks, and extraction records return to their state before the test)
 -- Usage: ORACLE_USER=loan_test scripts/run_sql.sh test/test_review_cdc.sql; then run the utPLSQL suite
--- Requires: OLTP tables and review_api, cdc_review and the warehouse tables it uses are deployed; the warehouse has R47
+-- Requires: OLTP tables and dlq_status, cdc_review and the warehouse tables it uses are deployed; the warehouse has R47
 -- Called by: run manually
 
 create or replace package test_review_cdc as
@@ -113,10 +113,10 @@ create or replace package body test_review_cdc as
             = add_months(p.monthly_reporting_period, -1)
       where
          p.release_id = 'R47' and p.monthly_reporting_period = date '2020-06-01'
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+         and loan_oltp.dlq_status.dlq_level(p.current_loan_delinquency_status)
          >= r.min_delinquency_status
          and coalesce(
-            loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status)
+            loan_oltp.dlq_status.dlq_level(prev.current_loan_delinquency_status)
             , 0
          )
          < r.min_delinquency_status

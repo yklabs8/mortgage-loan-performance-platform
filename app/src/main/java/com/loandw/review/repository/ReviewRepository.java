@@ -18,7 +18,7 @@ import org.springframework.stereotype.Repository;
  * Reads and writes the review system (OLTP) and the warehouse.
  * <ul>
  *   <li>All SQL uses parameters (:name or ?); user input is never concatenated into SQL strings, preventing SQL injection</li>
- *   <li>The four business write operations use parameterized DML; candidate generation keeps the review_api reference implementation</li>
+ *   <li>The four business write operations use parameterized DML; candidate selection uses dlq_status to interpret delinquency codes</li>
  *   <li>Role and status rules and transactions are owned by the service layer; database constraints and audit triggers are the safety net</li>
  * </ul>
  */

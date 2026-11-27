@@ -1,10 +1,10 @@
--- Name: grant_app_user.sql
+-- Name: grant_dw_to_app.sql
 -- Purpose: loan_dw grants the web account read-only warehouse access; the OLTP side is granted separately by loan_oltp (least privilege).
 --          Read: the monthly review report view rpt_review_case_monthly; the latest extraction time etl_cdc_run
 --          This script grants no warehouse writes; the minimum writes on four OLTP business tables are granted by
 --          source/ops/grant_oltp_to_app.sql, and the business rules live in the Java service layer.
 --          Not granted: ODS, DWS, underlying ADS tables, quality tables, or any system privilege such as creating or dropping tables
--- Usage: scripts/run_sql.sh source/ops/grant_app_user.sql (loan_app is created by scripts/8_create_app_user.sh)
+-- Usage: scripts/run_sql.sh source/ops/grant_dw_to_app.sql (loan_app is created by scripts/8_create_app_user.sh)
 -- Requires: OLTP, warehouse, and report views exist
 -- Called by: scripts/8_create_app_user.sh; when the web application needs a new table, add a line here and rerun (grant is safe to rerun)
 

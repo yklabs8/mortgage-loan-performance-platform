@@ -1,6 +1,6 @@
 -- Verify the active candidate selector and its exact warehouse read boundary.
 -- Usage: ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_oltp_dw_privileges.sql
--- Requires: candidate_publish compiled; input grants and environment guard deployed.
+-- Requires: candidate_publish compiled; input grants deployed.
 declare
    l_needed pls_integer;
    l_unused pls_integer;
@@ -15,10 +15,10 @@ begin
    select count(*) into l_unused
    from user_dependencies
    where
-      name in ('CANDIDATE_PUBLISH', 'REVIEW_API')
+      name in ('CANDIDATE_PUBLISH', 'DLQ_STATUS')
       and referenced_owner = 'LOAN_DW'
       and (
-         name = 'REVIEW_API'
+         name = 'DLQ_STATUS'
          or referenced_name not in ('DWD_LOAN_MONTHLY_PERF', 'DIM_LOAN')
       );
    if l_needed != 2 or l_unused != 0 then
@@ -34,7 +34,7 @@ begin
       and grantee = 'LOAN_OLTP'
       and privilege = 'SELECT'
       and table_name not in (
-         'DWD_LOAN_MONTHLY_PERF', 'DIM_LOAN', 'DATABASE_ENVIRONMENT'
+         'DWD_LOAN_MONTHLY_PERF', 'DIM_LOAN'
       );
    if l_extra != 0 then
       raise_application_error(

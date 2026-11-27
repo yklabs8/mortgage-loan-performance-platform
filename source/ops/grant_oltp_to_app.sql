@@ -1,7 +1,7 @@
 -- Name: grant_oltp_to_app.sql
 -- Purpose: the OLTP owner grants the web account read access plus the minimum writes the Java review service needs.
 -- Usage: ORACLE_USER=loan_oltp scripts/run_sql.sh source/ops/grant_oltp_to_app.sql
--- Requires: loan_oltp tables and review_api exist; loan_app exists
+-- Requires: loan_oltp tables exist; loan_app exists
 -- Called by: switching the web application to the separate OLTP schema, run by loan_oltp
 
 grant select on app_user to loan_app;

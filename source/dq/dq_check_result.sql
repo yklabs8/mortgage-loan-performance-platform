@@ -1,5 +1,6 @@
 -- dq_check_result.sql
--- Dq check result. See docs/metric_definitions.md for analytical definitions.
+-- Purpose: define quality run and per-rule result records.
+-- Called by: scripts/5_create_schema.sh
 create table dq_run (
    run_id number generated always as identity
    , release_id varchar2(10) not null

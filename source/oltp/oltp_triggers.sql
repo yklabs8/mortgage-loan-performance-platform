@@ -97,14 +97,6 @@ begin
 end;
 /
 
-create or replace trigger case_annotation_updated_at_trg
-before update on case_annotation
-for each row
-begin
-   :new.updated_at := systimestamp;
-end;
-/
-
 -- ========== 2. Case status changes only along allowed paths ==========
 
 create or replace trigger risk_review_case_status_trg

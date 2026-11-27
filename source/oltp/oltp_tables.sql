@@ -185,7 +185,6 @@ create table case_annotation (
    , author_user_id number not null
    , note_text varchar2(4000) not null
    , created_at timestamp(6) default systimestamp not null
-   , updated_at timestamp(6) default systimestamp not null
    , constraint case_annotation_pk primary key (annotation_id)
    , constraint can_rrc_fk foreign key (case_id)
    references risk_review_case (case_id)
@@ -315,7 +314,6 @@ comment on column case_annotation.case_id is 'Case';
 comment on column case_annotation.author_user_id is 'Author';
 comment on column case_annotation.note_text is 'Note text';
 comment on column case_annotation.created_at is 'Creation time (for CDC)';
-comment on column case_annotation.updated_at is 'Last modification time, maintained by trigger (for CDC)';
 comment on table case_status_history is 'OLTP: case status change history, append-only, written by trigger; records from, to, and time for every change';
 comment on column case_status_history.status_event_id is 'Event ID';
 comment on column case_status_history.case_id is 'Case';

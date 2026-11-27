@@ -17,7 +17,7 @@ import org.springframework.dao.DataAccessException;
 public class ReviewApiException extends RuntimeException {
 
     /**
-     * ORA-01403 (no data found): a select into in review_api found nothing, for example a rule with no effective version this month; an empty result when Java locks a case uses the same message.
+     * ORA-01403 (no data found): a database query found no matching record; an empty result when Java locks a case uses the same message.
      * Normal page use never reaches it, only an edited URL; show a message instead of a 500 error page.
      */
     private static final int NO_DATA_FOUND = 1403;

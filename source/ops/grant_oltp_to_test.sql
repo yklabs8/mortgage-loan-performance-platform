@@ -2,9 +2,9 @@
 -- Purpose: let the test account read OLTP and perform the writes that the Java review service and rollback fixtures need.
 -- Usage: ORACLE_USER=loan_oltp scripts/run_sql.sh source/ops/grant_oltp_to_test.sql
 -- Requires: loan_oltp objects and loan_test exist
--- Called by: test setup of the split OLTP schema
+-- Called by: test setup of the end-to-end test schema
 
-grant execute on review_api to loan_test;
+grant execute on dlq_status to loan_test;
 grant select on app_user to loan_test;
 grant select on app_role to loan_test;
 grant select on user_role to loan_test;

@@ -74,12 +74,11 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
    The shell script copies each file into the Oracle container and removes that copy on exit. Oracle validates the file's column and row counts, loads the exchange stage, and exchanges the file partition only when the stage contains that file alone.
 
-7. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture. Save the three account passwords first. The script deploys each file as its owner in dependency order, grows the USERS tablespace file to 8 GB if smaller (the four sample years fill about half of it), creates the least-privilege web account `loan_app`. Run it once on a new database.
+7. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture. Save the review and web account passwords first. The test account is created only in the end-to-end database. The script deploys each file as its owner in dependency order, places warehouse and review objects in their dedicated tablespaces, and creates the least-privilege web account `loan_app`. Run it once on a new database.
 
    ```bash
    .venv/bin/python python/password_store.py set loan_oltp
    .venv/bin/python python/password_store.py set loan_app
-   .venv/bin/python python/password_store.py set loan_test
    scripts/5_create_schema.sh
    ```
 
@@ -87,17 +86,15 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
    ```bash
    scripts/run_sql.sh checks/dq_ods.sql "release_id=$RELEASE"
-   RUN_ID=$(.venv/bin/python python/etl_log.py start release "$RELEASE")
    scripts/9_load_dw_release.sh "$RELEASE"
-   .venv/bin/python python/etl_log.py end "$RUN_ID" SUCCESS
    ```
 
 
-   The run log stores the pipeline name, arguments, status, and start/end timestamps for the whole run.
+   The warehouse loading script records this run and its result in `etl_run`.
 
    The warehouse loader validates and exchanges the release fact partition before recomputing summaries. If summary processing fails after exchange, the detail is already new: investigate and rerun.
 
-9. Select and publish review candidates with one PL/SQL procedure. `candidate_publish.publish_month` locks publication, applies the review rule effective for the reporting month, and selects loans that are 60+ days delinquent this month and were not last month. The procedure computes one SHA-256 digest over the entire candidate and evidence snapshot, then inserts the candidates, their origination fields, and up to 13 months of history in one transaction. The delivery ledger assigns an identity number, with a unique key on release, month, and rule version. Repeating identical content returns immediately; changed content for an already published collection is rejected. Failures roll back business writes and record `FAILED` separately. Choose a month represented in the fact table.
+9. Select and publish review candidates with one PL/SQL procedure. `candidate_publish.publish_month` locks publication, applies the review rule effective for the reporting month, and selects loans that are 60+ days delinquent this month and were not last month. The procedure stages candidates with evidence and monthly history in two transaction-local temporary tables, computes one SHA-256 digest from their ordered, length-prefixed values, then inserts the candidates, their origination fields, and up to 13 months of history in one transaction. The delivery ledger assigns an identity number, with a unique key on release, month, and rule version. Repeating identical content returns immediately; changed content for an already published collection is rejected. Failures roll back business writes and record `FAILED` separately. Choose a month represented in the fact table.
 
     ```bash
     MONTH=2009-06-01
@@ -105,7 +102,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
     ORACLE_USER=loan_oltp scripts/run_sql.sh source/oltp/run_candidate_publish.sql "release_id=$RELEASE" "reporting_month=${MONTH//-/}"
     ```
 
-    Candidate tables and indexes share a 32 MiB budget, with at least 500 MiB free in USERS; the procedure reserves 4 KiB per evidence row, 1 KiB per monthly row, and 4 MiB overhead before persistent writes.
+    Warehouse and review accounts use dedicated tablespaces capped at 8 GiB and 1 GiB, respectively. Database monitoring owns capacity alerts; this project does not implement them. Temporary publication rows use Oracle temporary storage and are cleared on commit.
 
     With the four sample years of R47 and June 2009, 466 candidates are published (from the 2006 and 2007 vintages; the later two had not yet been originated).
 
@@ -135,7 +132,7 @@ scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015 > logs/e2e.log 2>&1
 tail -n 30 logs/e2e.log
 ```
 
-The run ends with “End-to-end test passed” and takes about 20 minutes on a laptop. The four sample years require an 8 GiB USERS data file, plus database system files and source-file disk space. In `FREEPDB1`, undo data files use `AUTOEXTEND ON NEXT 64M MAXSIZE 2G`, with default `UNDO_RETENTION`; record allocated file size and occupied segment space separately before and after acceptance.
+The run ends with “End-to-end test passed” and takes about 20 minutes on a laptop. The warehouse tablespace can grow to 8 GiB and the review tablespace to 1 GiB, in addition to database system files and source-file disk space. In `FREEPDB1`, undo data files use `AUTOEXTEND ON NEXT 64M MAXSIZE 2G`, with default `UNDO_RETENTION`; record allocated file size and occupied segment space separately before and after acceptance.
 
 ## Dashboards
 

@@ -22,6 +22,22 @@ whenever sqlerror exit sql.sqlcode
 alter session set container = FREEPDB1;
 declare
    l_count pls_integer;
+   l_directory varchar2(1000);
+begin
+   select count(*) into l_count from dba_tablespaces
+   where tablespace_name = 'LOAN_OLTP_DATA';
+   if l_count = 0 then
+      select regexp_replace(file_name, '[^/]+$', '') into l_directory
+      from dba_data_files where tablespace_name = 'USERS' and rownum = 1;
+      execute immediate 'create tablespace LOAN_OLTP_DATA datafile '
+         || dbms_assert.enquote_literal(l_directory || 'loan_oltp_data01.dbf')
+         || ' size 32m autoextend on next 32m maxsize 1g';
+   end if;
+end;
+/
+
+declare
+   l_count pls_integer;
 begin
    select count(*) into l_count from dba_users where username = upper('$oltp_user');
    if l_count = 0 then
@@ -30,7 +46,9 @@ begin
       execute immediate 'alter user $oltp_user identified by "$pw"';
    end if;
    execute immediate 'grant create session, create table, create sequence, create procedure, create trigger to $oltp_user';
-   execute immediate 'alter user $oltp_user quota 128M on USERS';
+   execute immediate 'alter user $oltp_user default tablespace LOAN_OLTP_DATA';
+   execute immediate 'alter user $oltp_user quota unlimited on LOAN_OLTP_DATA';
+   execute immediate 'alter user $oltp_user quota 0 on USERS';
 end;
 /
 grant execute on sys.dbms_crypto to loan_oltp;

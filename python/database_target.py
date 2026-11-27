@@ -16,10 +16,6 @@ def settings():
     if target not in TARGETS:
         raise ValueError("LOAN_DW_TARGET must be DEMO or E2E")
     container, dsn = TARGETS[target]
-    if os.environ.get("ORACLE_CONTAINER", container) != container:
-        raise ValueError("ORACLE_CONTAINER does not match the database target")
-    if os.environ.get("ORACLE_DSN", dsn) != dsn:
-        raise ValueError("ORACLE_DSN does not match the database target")
     return target, container, dsn
 
 

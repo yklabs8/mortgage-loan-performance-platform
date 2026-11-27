@@ -4,7 +4,7 @@
 --          and June and July candidates follow the old and new thresholds. Each check prints pass/fail, and any failure raises an error.
 --          Everything is rolled back at the end, leaving no test data (the rule dimension returns to its state before the test)
 -- Usage: ORACLE_USER=loan_test scripts/run_sql.sh test/test_dim_review_rule.sql; then run the utPLSQL suite
--- Requires: dim_review_rule, load_dim_review_rule, OLTP tables, and review_api deployed;
+-- Requires: dim_review_rule, load_dim_review_rule, OLTP tables, and dlq_status deployed;
 --           the rule dimension synced once (run_load_dim_review_rule.sql); the warehouse has R47
 -- Called by: run manually
 
@@ -206,10 +206,10 @@ create or replace package body test_dim_review_rule as
                and d.loan_identifier = p.loan_identifier
                and d.origination_year = 2010
          )
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+         and loan_oltp.dlq_status.dlq_level(p.current_loan_delinquency_status)
          >= r.min_delinquency_status
          and coalesce(
-            loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status)
+            loan_oltp.dlq_status.dlq_level(prev.current_loan_delinquency_status)
             , 0
          )
          < r.min_delinquency_status
@@ -264,10 +264,10 @@ create or replace package body test_dim_review_rule as
                and d.loan_identifier = p.loan_identifier
                and d.origination_year = 2010
          )
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+         and loan_oltp.dlq_status.dlq_level(p.current_loan_delinquency_status)
          >= r.min_delinquency_status
          and coalesce(
-            loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status)
+            loan_oltp.dlq_status.dlq_level(prev.current_loan_delinquency_status)
             , 0
          )
          < r.min_delinquency_status

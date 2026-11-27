@@ -28,7 +28,7 @@ create table dim_review_rule (
 comment on table dim_review_rule is 'DIM: review rule dimension, SCD Type 2, one row per version of each rule. Unlike dim_loan, a rule really changes (a real-world change), so old versions are kept with their effective ranges; release differences in dim_loan are data corrections and are not SCD2';
 comment on column dim_review_rule.rule_version_key is 'Surrogate key, one per version';
 comment on column dim_review_rule.rule_version_id is 'Primary key of OLTP review_rule_version (business key); review_candidate.rule_version_id joins on it';
-comment on column dim_review_rule.rule_id is 'Durable key: identical for all versions of a rule (primary key of OLTP review_rule)';
+comment on column dim_review_rule.rule_id is 'Persistent key: identical for all versions of a rule (primary key of OLTP review_rule)';
 comment on column dim_review_rule.rule_code is 'Rule code such as DLQ60_ENTRY; from OLTP review_rule, a change overwrites all versions (Type 1)';
 comment on column dim_review_rule.rule_name is 'Rule name; as above, Type 1';
 comment on column dim_review_rule.version_no is 'Version number';

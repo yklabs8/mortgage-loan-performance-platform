@@ -3,7 +3,7 @@
 --          The four write operations with their workflow, role, and status rules are tested in Java (ReviewServiceTest / ReviewWebTest).
 --          Everything is rolled back at the end, leaving no test data in the database
 -- Usage: ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_review_workflow.sql; then run the utPLSQL suite
--- Requires: OLTP tables, triggers, reference data, review_api, and utPLSQL deployed; the warehouse has dwd_loan_monthly_perf for R47
+-- Requires: OLTP tables, triggers, reference data, dlq_status, and utPLSQL deployed; the warehouse has dwd_loan_monthly_perf for R47
 -- Called by: run manually
 -- Note: steps expected to fail are caught with when others and their error code checked; this is a test pattern, business code never swallows errors this way
 
@@ -92,10 +92,10 @@ create or replace package body test_review_workflow as
                and d.loan_identifier = p.loan_identifier
                and d.origination_year = 2010
          )
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+         and loan_oltp.dlq_status.dlq_level(p.current_loan_delinquency_status)
          >= r.min_delinquency_status
          and coalesce(
-            loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status)
+            loan_oltp.dlq_status.dlq_level(prev.current_loan_delinquency_status)
             , 0
          )
          < r.min_delinquency_status
@@ -115,10 +115,10 @@ create or replace package body test_review_workflow as
          || ' (expected 108, including candidates already delivered)'
       );
       check_true(
-         review_api.dlq_level('RA') = 99
-         and review_api.dlq_level('03') = 3
-         and review_api.dlq_level('00') = 0
-         and review_api.dlq_level('XX') is null
+         dlq_status.dlq_level('RA') = 99
+         and dlq_status.dlq_level('03') = 3
+         and dlq_status.dlq_level('00') = 0
+         and dlq_status.dlq_level('XX') is null
          , 'dlq_level: RA -> 99, 03 -> 3, 00 -> 0, XX -> null'
       );
       insert into loan_oltp.review_candidate (
@@ -163,10 +163,10 @@ create or replace package body test_review_workflow as
                and d.loan_identifier = p.loan_identifier
                and d.origination_year = 2010
          )
-         and loan_oltp.review_api.dlq_level(p.current_loan_delinquency_status)
+         and loan_oltp.dlq_status.dlq_level(p.current_loan_delinquency_status)
          >= r.min_delinquency_status
          and coalesce(
-            loan_oltp.review_api.dlq_level(prev.current_loan_delinquency_status)
+            loan_oltp.dlq_status.dlq_level(prev.current_loan_delinquency_status)
             , 0
          )
          < r.min_delinquency_status

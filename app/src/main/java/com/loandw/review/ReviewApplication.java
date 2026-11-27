@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * Loan risk review web application: analysts view candidates, open cases, and write notes; managers assign, close, or escalate.
- * Review business rules and transactions are in the Java service layer; the database keeps constraints and audit triggers, and review_api keeps only the candidate reference interface.
+ * Review business rules and transactions are in the Java service layer; the database keeps constraints and audit triggers, and dlq_status converts delinquency status codes to levels.
  */
 @SpringBootApplication
 public class ReviewApplication {

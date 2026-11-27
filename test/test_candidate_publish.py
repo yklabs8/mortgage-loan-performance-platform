@@ -48,8 +48,8 @@ class CandidatePublicationTest(unittest.TestCase):
                 and p.loan_identifier=t.loan_identifier and p.data_source=t.data_source
                 and p.monthly_reporting_period=add_months(t.monthly_reporting_period,-1)
                 where t.release_id='R47' and t.monthly_reporting_period=:m
-                and review_api.dlq_level(t.current_loan_delinquency_status)>=:threshold
-                and coalesce(review_api.dlq_level(p.current_loan_delinquency_status),0)<:threshold
+                and dlq_status.dlq_level(t.current_loan_delinquency_status)>=:threshold
+                and coalesce(dlq_status.dlq_level(p.current_loan_delinquency_status),0)<:threshold
                 order by t.loan_identifier""",
                 m=MONTH,
                 threshold=threshold,
@@ -117,6 +117,20 @@ class CandidatePublicationTest(unittest.TestCase):
         publish()
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.ledger(), ledger)
+
+    def test_transaction_stages_clear_and_digest_is_locale_independent(self):
+        with connection() as conn, conn.cursor() as cur:
+            cur.callproc("candidate_publish.publish_month", ["R47", MONTH])
+            first = self.ledger()
+            for table in ("review_candidate_stage", "review_evidence_month_stage"):
+                cur.execute(f"select count(*) from {table}")
+                self.assertEqual(cur.fetchone()[0], 0)
+            cur.execute("alter session set nls_numeric_characters=',.'")
+            cur.callproc("candidate_publish.publish_month", ["R47", MONTH])
+            self.assertEqual(self.ledger(), first)
+            for table in ("review_candidate_stage", "review_evidence_month_stage"):
+                cur.execute(f"select count(*) from {table}")
+                self.assertEqual(cur.fetchone()[0], 0)
 
     def test_changed_fact_rejected_and_restored(self):
         publish()
@@ -218,7 +232,7 @@ class CandidatePublicationTest(unittest.TestCase):
 
         with connection() as lock, lock.cursor() as cur, ThreadPoolExecutor(2) as pool:
             cur.execute(
-                "select lock_id from review_candidate_import_lock where lock_id=1 for update"
+                "select lock_id from review_candidate_publish_lock where lock_id=1 for update"
             )
             cur.fetchone()
             a, b = pool.submit(run), pool.submit(run)
