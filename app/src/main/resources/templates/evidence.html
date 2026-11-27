@@ -5,7 +5,6 @@
     <dl class="grid">
       <dt th:text="#{evidence.id}">Evidence ID</dt><dd th:text="${evidence.evidenceId}"></dd>
       <dt th:text="#{evidence.delivery}">Delivery ID</dt><dd th:text="${evidence.deliveryId}"></dd>
-      <dt th:text="#{evidence.sha}">Content SHA-256</dt><dd th:text="${evidence.contentSha256}"></dd>
       <dt th:text="#{evidence.source}">Source release</dt><dd th:text="${evidence.sourceReleaseId}"></dd>
       <dt th:text="#{evidence.rule}">Rule and threshold</dt><dd th:text="${evidence.ruleCode} + ' v' + ${evidence.versionNo} + ' ≥ ' + ${evidence.minDelinquencyStatus}"></dd>
       <dt th:text="#{evidence.status}">Current / previous status</dt><dd th:text="${evidence.currentLoanDelinquencyStatus} + ' / ' + (${evidence.previousDelinquencyStatus} ?: #{evidence.missing})"></dd>

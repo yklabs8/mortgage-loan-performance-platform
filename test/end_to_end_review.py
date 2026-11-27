@@ -2,7 +2,7 @@
 
 Usage: .venv/bin/python test/end_to_end_review.py <base URL> <reporting month YYYY-MM-01>
 For example: .venv/bin/python test/end_to_end_review.py http://localhost:8091 2009-06-01
-Requires: candidates published for the month (python/candidate_import.py); demo passwords in app/demo-users.local.txt
+Requires: candidates published for the month (candidate_publish.publish_month); demo passwords in app/demo-users.local.txt
 (scripts/10_set_demo_passwords.sh); the application started with scripts/11_run_app.sh.
 Steps, each through the real login, CSRF token, and least-privilege web account: the analyst opens a case on one published candidate,
 the manager assigns it to the analyst, the analyst adds a note, the manager escalates it and then closes it.
@@ -10,6 +10,7 @@ Prints the case ID; the database must show it CLOSED and reads its evidence thro
 """
 
 import http.cookiejar
+import os
 import re
 import sys
 import urllib.error
@@ -62,7 +63,9 @@ class Browser:
 
 
 def main(base, month):
-    from candidate_import import connection
+    from db import connect_test_database as connection
+
+    os.environ["ORACLE_USER"] = "loan_oltp"
 
     passwords = dict(
         line.split()

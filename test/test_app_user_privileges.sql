@@ -53,8 +53,8 @@ begin
    check_true(true, 'Can read the case table');
    check_true(
       try_sql(
-         'declare n varchar2(4000); begin candidate_publish.stage_month('
-         || '''R47'', date ''2020-06-01'', ''DLQ60_ENTRY'', n); end;'
+         'begin candidate_publish.publish_month('
+         || '''R47'', date ''2020-06-01''); end;'
       ) = -6550
       , 'The web account cannot run the candidate publication procedure'
    );

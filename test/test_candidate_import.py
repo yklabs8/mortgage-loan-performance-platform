@@ -1,315 +1,233 @@
-"""Oracle candidate selection and publication acceptance; runs only on a database marked TEST.
+"""Exercise publication against real end-to-end facts; restore every changed fact."""
 
-CandidatePublicationTest supplies one made-up loan through a test-local stage fixture and cleans only what each case created.
-"""
-
-import hashlib
-import json
 import sys
+import threading
 import unittest
-from datetime import datetime
-from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+
+import oracledb
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+from database_target import settings
+from db import password
 
-MONTH = "2020-06-01"
-RELEASE = "R47"
-
-
-class CandidateImportSchemaTest(unittest.TestCase):
-    def test_importer_and_schema(self):
-        import candidate_import
-
-        with candidate_import.connection() as conn, conn.cursor() as cur:
-            from database_target import require_test
-
-            require_test(conn)
-            for name in candidate_import.BUSINESS_TABLES + [
-                "review_candidate_delivery"
-            ]:
-                cur.execute(
-                    "select count(*) from user_tables where table_name=:n",
-                    n=name.upper(),
-                )
-                self.assertEqual(cur.fetchone()[0], 1, name)
-            cur.execute(
-                "select status from user_objects where object_name='CANDIDATE_PUBLISH' and object_type='PACKAGE BODY'"
-            )
-            self.assertEqual(cur.fetchone(), ("VALID",))
+MONTH = date(2009, 7, 1)
 
 
-def clean_candidates(cur, where, **binds):
-    cur.execute(f"select candidate_id from review_candidate where {where}", binds)
-    for (cid,) in cur.fetchall():
-        cur.execute("select case_id from risk_review_case where candidate_id=:c", c=cid)
-        for (case_id,) in cur.fetchall():
-            cur.execute("delete from case_status_history where case_id=:c", c=case_id)
-            cur.execute("delete from risk_review_case where case_id=:c", c=case_id)
-        cur.execute(
-            "delete from review_evidence_month where evidence_id in (select evidence_id from review_evidence where candidate_id=:c)",
-            c=cid,
-        )
-        cur.execute("delete from review_evidence where candidate_id=:c", c=cid)
-        cur.execute("delete from review_candidate where candidate_id=:c", c=cid)
+def connection(user="loan_oltp"):
+    if settings()[0] != "E2E":
+        raise RuntimeError("Publication tests require LOAN_DW_TARGET=E2E")
+    return oracledb.connect(user=user, password=password(user), dsn=settings()[2])
+
+
+def publish():
+    with connection() as conn, conn.cursor() as cur:
+        cur.callproc("candidate_publish.publish_month", ["R47", MONTH])
 
 
 class CandidatePublicationTest(unittest.TestCase):
     def setUp(self):
-        import uuid
-
-        import candidate_import as p
-        from database_target import require_test
-
-        with p.connection() as conn:
-            require_test(conn)
-        self.p = p
-        self.loan = "T" + uuid.uuid4().hex[:11].upper()
-        self.deliveries = []
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                "select count(*) from review_candidate_delivery where source_release_id='R47' and reporting_month=:m",
+                m=MONTH,
+            )
+            self.assertEqual(cur.fetchone()[0], 0, "Test month is already published")
+            cur.execute(
+                """select rule_version_id, min_delinquency_status from review_rule_version
+                where rule_id=(select rule_id from review_rule where rule_code='DLQ60_ENTRY')
+                and effective_from<=:m order by effective_from desc,version_no desc fetch first 1 row only""",
+                m=MONTH,
+            )
+            self.rule, threshold = cur.fetchone()
+            cur.execute(
+                """select t.loan_identifier from loan_dw.dwd_loan_monthly_perf t
+                left join loan_dw.dwd_loan_monthly_perf p on p.release_id=t.release_id
+                and p.loan_identifier=t.loan_identifier and p.data_source=t.data_source
+                and p.monthly_reporting_period=add_months(t.monthly_reporting_period,-1)
+                where t.release_id='R47' and t.monthly_reporting_period=:m
+                and review_api.dlq_level(t.current_loan_delinquency_status)>=:threshold
+                and coalesce(review_api.dlq_level(p.current_loan_delinquency_status),0)<:threshold
+                order by t.loan_identifier""",
+                m=MONTH,
+                threshold=threshold,
+            )
+            self.loans = [r[0] for r in cur.fetchall()]
+            self.assertGreater(len(self.loans), 1)
         self.addCleanup(self.clean)
 
     def clean(self):
-        with self.p.connection() as conn, conn.cursor() as cur:
-            clean_candidates(cur, "loan_identifier=:l", l=self.loan)
-            for d in set(self.deliveries):
-                cur.execute(
-                    "delete from review_candidate_delivery where delivery_id=:d",
-                    d=bytes.fromhex(d),
-                )
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                """delete from review_evidence_month where evidence_id in
+                (select e.evidence_id from review_evidence e join review_candidate c
+                on c.candidate_id=e.candidate_id where c.source_release_id='R47' and c.reporting_month=:m)""",
+                m=MONTH,
+            )
+            cur.execute(
+                "delete from review_evidence where source_release_id='R47' and reporting_month=:m",
+                m=MONTH,
+            )
+            cur.execute(
+                "delete from review_candidate where source_release_id='R47' and reporting_month=:m",
+                m=MONTH,
+            )
+            cur.execute(
+                "delete from review_candidate_delivery where source_release_id in ('R47','R99') and reporting_month=:m",
+                m=MONTH,
+            )
             conn.commit()
-
-    def fixture_stage(self, amount="123.450", status="02", previous=None):
-        """Build one isolated publication fixture, without changing production selection."""
-
-        def run(cur, _release, _month):
-            rule = self.rule(cur)
-            for t in ["review_evidence_month", "review_evidence", "review_candidate"]:
-                cur.execute(f"delete from {t}_stage")
-            key = {
-                "r": rule["rule_version_id"],
-                "l": self.loan,
-                "m": datetime.fromisoformat(MONTH),
-            }
-            cur.execute(
-                "insert into review_candidate_stage values (:r,'FRE',:l,:m,:s,'R47')",
-                **key,
-                s=status,
-            )
-            months = [(MONTH, status, Decimal(amount))]
-            if previous:
-                months.append(("2020-05-01", previous, Decimal("99.000")))
-            for period, code, upb in months:
-                cur.execute(
-                    """insert into review_evidence_month_stage values
-                    (:r,'FRE',:l,:m,:p,:s,:u,3.25,null,null,null)""",
-                    **key,
-                    p=datetime.fromisoformat(period),
-                    s=code,
-                    u=upb,
-                )
-            missing = [
-                f"{y}-{m:02d}-01"
-                for y, m in [(2019, m) for m in range(6, 13)]
-                + [(2020, m) for m in range(1, 6)]
-                if not (previous and (y, m) == (2020, 5))
-            ]
-            cur.execute(
-                """insert into review_evidence_stage (rule_version_id,data_source,loan_identifier,reporting_month,
-                source_release_id,rule_code,version_no,min_delinquency_status,classic_fico,original_upb,
-                original_loan_to_value_ltv,original_interest_rate,property_state,origination_year,first_payment_date,
-                current_loan_delinquency_status,current_actual_upb,current_interest_rate,previous_delinquency_status,
-                previous_month_missing,missing_months)
-                values (:r,'FRE',:l,:m,'R47',:code,:v,:t,700,100000,80,4,'NY',2010,date '2010-06-01',:s,:u,3.25,:prev,:pm,:mm)""",
-                **key,
-                code=rule["rule_code"],
-                v=rule["version_no"],
-                t=rule["min_delinquency_status"],
-                s=status,
-                u=Decimal(amount),
-                prev=previous,
-                pm="false" if previous else "true",
-                mm="|".join(missing),
-            )
-            digest = hashlib.sha256((self.loan + amount + status).encode()).hexdigest()
-            cur.execute("update review_evidence_stage set content_sha256=:h", h=digest)
-            text = json.dumps(
-                {
-                    "loan": self.loan,
-                    "content_sha256": digest,
-                    "rows": {
-                        "review_candidate": 1,
-                        "review_evidence": 1,
-                        "review_evidence_month": len(months),
-                    },
-                }
-            )
-            self.deliveries.append(hashlib.sha256(text.encode()).hexdigest()[:32])
-            return text
-
-        return run
-
-    def publish(self, **kwargs):
-        after_merge = kwargs.pop("after_merge", lambda _t: None)
-        with patch.object(self.p, "stage", self.fixture_stage(**kwargs)):
-            return self.p.publish(RELEASE, MONTH, after_merge=after_merge)
-
-    def rule(self, cur):
-        cur.execute("""select v.rule_version_id, v.version_no, v.min_delinquency_status,
-                    r.rule_code from review_rule_version v join review_rule r
-                    on r.rule_id=v.rule_id where r.rule_code='DLQ60_ENTRY'
-                    and v.effective_from<=date '2020-06-01'
-                    order by v.effective_from desc, v.version_no desc fetch first 1 row only""")
-        row = cur.fetchone()
-        return dict(
-            zip(
-                [
-                    "rule_version_id",
-                    "version_no",
-                    "min_delinquency_status",
-                    "rule_code",
-                ],
-                row,
-            )
-        )
 
     def snapshot(self):
-        result = {}
-        with self.p.connection() as conn, conn.cursor() as cur:
-            for t, sql in {
-                "candidate": "select candidate_id, candidate_source, delinquency_status, source_release_id from review_candidate where loan_identifier=:l",
-                "evidence": "select evidence_id,candidate_id,rawtohex(delivery_id),content_sha256 from review_evidence where loan_identifier=:l order by evidence_id",
-                "month": "select m.evidence_id,m.monthly_reporting_period,m.current_actual_upb from review_evidence_month m join review_evidence e on e.evidence_id=m.evidence_id where e.loan_identifier=:l order by m.evidence_id,m.monthly_reporting_period",
-                "case": "select c.case_id,c.candidate_id from risk_review_case c join review_candidate r on r.candidate_id=c.candidate_id where r.loan_identifier=:l",
-            }.items():
-                cur.execute(sql, l=self.loan)
-                result[t] = cur.fetchall()
-        return result
+        with connection() as conn, conn.cursor() as cur:
+            result = []
+            for sql in [
+                "select candidate_id,loan_identifier,candidate_source from review_candidate where source_release_id='R47' and reporting_month=:m order by candidate_id",
+                "select evidence_id,candidate_id,delivery_id,current_actual_upb from review_evidence where source_release_id='R47' and reporting_month=:m order by evidence_id",
+                "select m.evidence_id,m.monthly_reporting_period,m.current_actual_upb from review_evidence_month m join review_evidence e on e.evidence_id=m.evidence_id where e.source_release_id='R47' and e.reporting_month=:m order by m.evidence_id,m.monthly_reporting_period",
+            ]:
+                cur.execute(sql, m=MONTH)
+                result.append(cur.fetchall())
+            return result
 
-    def status(self, d):
-        with self.p.connection() as conn, conn.cursor() as cur:
+    def ledger(self):
+        with connection() as conn, conn.cursor() as cur:
             cur.execute(
-                "select status,error_message from review_candidate_delivery where delivery_id=:d",
-                d=bytes.fromhex(d),
+                "select delivery_id,status,set_sha256,error_message from review_candidate_delivery where source_release_id='R47' and reporting_month=:m",
+                m=MONTH,
             )
-            return cur.fetchone()
+            return cur.fetchall()
 
-    def test_repeat_is_a_no_op(self):
-        first = self.publish()
-        before = self.snapshot()
-        self.assertEqual(self.publish(), first)
+    def test_normal_publication(self):
+        publish()
+        state = self.snapshot()
+        self.assertEqual(len(state[0]), len(self.loans))
+        self.assertEqual(sorted(r[1] for r in state[0]), self.loans)
+        self.assertEqual(len(state[1]), len(self.loans))
+        self.assertGreater(len(state[2]), len(self.loans))
+        self.assertEqual(len(self.ledger()), 1)
+        self.assertEqual(self.ledger()[0][1], "PUBLISHED")
+        self.assertEqual(len(self.ledger()[0][2]), 64)
+
+    def test_identical_publication_returns_without_writes(self):
+        publish()
+        before, ledger = self.snapshot(), self.ledger()
+        publish()
         self.assertEqual(self.snapshot(), before)
-        self.assertEqual(self.status(first), ("PUBLISHED", None))
-        self.assertEqual(before["candidate"][0][1], "DW")
-        self.assertEqual(
-            [len(before[k]) for k in ["candidate", "evidence", "month"]], [1, 1, 1]
-        )
+        self.assertEqual(self.ledger(), ledger)
 
-    def test_existing_candidate_rejects_different_evidence(self):
-        self.publish()
-        before = self.snapshot()
-        with self.assertRaisesRegex(ValueError, "different evidence"):
-            self.publish(amount="42")
-        self.assertEqual(self.snapshot(), before)
-        self.assertEqual(self.status(self.deliveries[-1])[0], "FAILED")
-
-    def test_same_delivery_id_rejects_different_manifest(self):
-        delivery = self.publish()
-        before = self.snapshot()
-        with self.p.connection() as conn, conn.cursor() as cur:
+    def test_changed_fact_rejected_and_restored(self):
+        publish()
+        before, ledger = self.snapshot(), self.ledger()
+        with connection("loan_dw") as conn, conn.cursor() as cur:
             cur.execute(
-                "update review_candidate_delivery set manifest_sha256=:h where delivery_id=:d",
-                h="0" * 64,
-                d=bytes.fromhex(delivery),
+                "select current_actual_upb from dwd_loan_monthly_perf where release_id='R47' and monthly_reporting_period=:m and loan_identifier=:l",
+                m=MONTH,
+                l=self.loans[0],
             )
-            conn.commit()
-        with self.assertRaisesRegex(ValueError, "Same delivery ID"):
-            self.publish()
-        self.assertEqual(self.snapshot(), before)
-
-    def test_month_merge_failure_rolls_back_everything_and_retry(self):
-        before = self.snapshot()
-
-        def fail(table):
-            if table == "review_evidence_month":
-                raise RuntimeError("deliberate failure while merging monthly evidence")
-
-        with self.assertRaisesRegex(RuntimeError, "monthly evidence"):
-            self.publish(amount="42", after_merge=fail)
-        self.assertEqual(self.snapshot(), before)
-        state, error = self.status(self.deliveries[-1])
-        self.assertEqual(state, "FAILED")
-        self.assertIn("monthly evidence", error)
-        self.publish(amount="42")
-        self.assertEqual(self.status(self.deliveries[-1]), ("PUBLISHED", None))
-        self.assertEqual(len(self.snapshot()["evidence"]), 1)
-
-    def test_existing_candidate_keeps_identity_and_business_fields(self):
-        with self.p.connection() as conn, conn.cursor() as cur:
-            rule = self.rule(cur)
-            cur.execute(
-                "insert into review_candidate (rule_version_id,data_source,loan_identifier,reporting_month,delinquency_status,source_release_id) values (:r,'FRE',:l,date '2020-06-01','03','R47')",
-                r=rule["rule_version_id"],
-                l=self.loan,
-            )
-            conn.commit()
-        before = self.snapshot()["candidate"][0]
-        self.publish()
-        after = self.snapshot()["candidate"][0]
-        self.assertEqual(after[0], before[0])
-        self.assertEqual(after[1], "DW")
-        self.assertEqual(after[2:], before[2:])
-
-    def test_space_guard_rejects_without_writes(self):
-        with (
-            self.p.connection() as conn,
-            conn.cursor() as cur,
-            self.assertRaisesRegex(ValueError, "budget"),
-        ):
-            self.p.guard(cur, 33 * self.p.MIB)
-        self.assertFalse(self.snapshot()["candidate"])
-
-    def test_two_independent_runs_publish_once(self):
-        import threading
-        import time
-        from concurrent.futures import ThreadPoolExecutor
-
-        written = threading.Event()
-        release = threading.Event()
-        callbacks = []
-
-        def pause(table):
-            if table == "review_evidence_month":
-                written.set()
-                if not release.wait(5):
-                    raise RuntimeError("test wait timed out")
-
-        with (
-            patch.object(self.p, "stage", self.fixture_stage()),
-            ThreadPoolExecutor(2) as pool,
-        ):
-            a = pool.submit(self.p.publish, RELEASE, MONTH, after_merge=pause)
+            original = cur.fetchone()[0]
             try:
-                self.assertTrue(written.wait(10))
-                b = pool.submit(
-                    self.p.publish, RELEASE, MONTH, after_merge=callbacks.append
+                cur.execute(
+                    "update dwd_loan_monthly_perf set current_actual_upb=coalesce(current_actual_upb,0)+1 where release_id='R47' and monthly_reporting_period=:m and loan_identifier=:l",
+                    m=MONTH,
+                    l=self.loans[0],
                 )
-                time.sleep(1)
-                self.assertFalse(b.done())
+                self.assertEqual(cur.rowcount, 1)
+                conn.commit()
+                with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20603"):
+                    publish()
+                self.assertEqual(self.snapshot(), before)
+                self.assertEqual(self.ledger(), ledger)
             finally:
-                release.set()
-            self.assertEqual(a.result(timeout=10), b.result(timeout=10))
-        self.assertEqual(callbacks, [], "A published delivery was merged again")
-        self.assertEqual(len(self.snapshot()["evidence"]), 1)
+                cur.execute(
+                    "update dwd_loan_monthly_perf set current_actual_upb=:u where release_id='R47' and monthly_reporting_period=:m and loan_identifier=:l",
+                    u=original,
+                    m=MONTH,
+                    l=self.loans[0],
+                )
+                conn.commit()
 
+    def test_insert_failure_rolls_back_and_records_failed(self):
+        # An existing immutable evidence row causes a real unique-key failure.
+        # Use the last selected loan so the procedure must roll back earlier inserts too.
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                """insert into review_candidate_delivery
+                (source_release_id,reporting_month,rule_version_id,set_sha256,status)
+                values ('R99',:m,:r,:sha,'PUBLISHED') returning delivery_id into :d""",
+                m=MONTH,
+                r=self.rule,
+                sha="0" * 64,
+                d=(delivery := cur.var(int)),
+            )
+            cur.execute(
+                """insert into review_candidate
+                (rule_version_id,data_source,loan_identifier,reporting_month,delinquency_status,source_release_id)
+                values (:r,'FRE',:l,:m,'02','R47') returning candidate_id into :c""",
+                r=self.rule,
+                l=self.loans[-1],
+                m=MONTH,
+                c=(candidate := cur.var(int)),
+            )
+            cur.execute(
+                """insert into review_evidence
+                (candidate_id,delivery_id,rule_version_id,data_source,loan_identifier,reporting_month,source_release_id)
+                values (:c,:d,:r,'FRE',:l,:m,'R47')""",
+                c=candidate.getvalue()[0],
+                d=delivery.getvalue()[0],
+                r=self.rule,
+                l=self.loans[-1],
+                m=MONTH,
+            )
+            conn.commit()
+        before = self.snapshot()
+        with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-00001"):
+            publish()
+        self.assertEqual(self.snapshot(), before)
+        rows = self.ledger()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][1], "FAILED")
+        self.assertIn("ORA-00001", rows[0][3])
+        failed_id = rows[0][0]
+        with connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                "delete from review_evidence where source_release_id='R47' and reporting_month=:m",
+                m=MONTH,
+            )
+            cur.execute(
+                "delete from review_candidate where source_release_id='R47' and reporting_month=:m",
+                m=MONTH,
+            )
+            cur.execute(
+                "delete from review_candidate_delivery where source_release_id='R99' and reporting_month=:m",
+                m=MONTH,
+            )
+            conn.commit()
+        publish()
+        self.assertEqual(self.ledger()[0][0], failed_id)
+        self.assertEqual(self.ledger()[0][1], "PUBLISHED")
 
-class CandidateValidationTest(unittest.TestCase):
-    """Validate manifest boundaries without contacting a database."""
+    def test_two_sessions_publish_one_collection(self):
+        ready = threading.Barrier(3)
 
-    def test_reporting_month_requires_first_day(self):
-        import candidate_import as p
+        def run():
+            ready.wait(timeout=10)
+            publish()
 
-        self.assertEqual(p.first_of_month("2020-06-01").isoformat(), MONTH)
-        for month in ["2020-06-02", "2020-13-01", "2020-6-1"]:
-            with self.subTest(month=month), self.assertRaises(ValueError):
-                p.first_of_month(month)
+        with connection() as lock, lock.cursor() as cur, ThreadPoolExecutor(2) as pool:
+            cur.execute(
+                "select lock_id from review_candidate_import_lock where lock_id=1 for update"
+            )
+            cur.fetchone()
+            a, b = pool.submit(run), pool.submit(run)
+            ready.wait(timeout=10)
+            lock.rollback()
+            a.result(timeout=60)
+            b.result(timeout=60)
+        self.assertEqual(len(self.ledger()), 1)
+        self.assertEqual(self.ledger()[0][1], "PUBLISHED")
+        state = self.snapshot()
+        self.assertEqual(len(state[0]), len(self.loans))
+        self.assertEqual(len(state[1]), len(self.loans))

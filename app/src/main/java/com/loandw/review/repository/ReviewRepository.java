@@ -167,7 +167,7 @@ public class ReviewRepository {
             """).param("id", id).query(Long.class).optional().orElse(null);
     }
 
-    public record Evidence(long evidenceId, String deliveryId, String contentSha256,
+    public record Evidence(long evidenceId, long deliveryId,
         String sourceReleaseId, String ruleCode, int versionNo, int minDelinquencyStatus,
         String currentLoanDelinquencyStatus, String previousDelinquencyStatus,
         BigDecimal currentActualUpb, BigDecimal currentInterestRate, String zeroBalanceCode,
@@ -176,7 +176,7 @@ public class ReviewRepository {
     public Optional<Evidence> evidence(Long id) {
         if (id == null) return Optional.empty();
         return jdbc.sql("""
-            select evidence_id, lower(rawtohex(delivery_id)) as delivery_id, content_sha256,
+            select evidence_id, delivery_id,
                 source_release_id, rule_code, version_no, min_delinquency_status,
                 current_loan_delinquency_status, previous_delinquency_status,
                 current_actual_upb, current_interest_rate, zero_balance_code,

@@ -46,8 +46,8 @@ scripts/9_load_dw_release.sh "$release"
 
 step "3. select and publish review candidates for $month"
 scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
-.venv/bin/python python/candidate_import.py "$release" "$month"
-.venv/bin/python python/candidate_import.py "$release" "$month"
+ORACLE_USER=loan_oltp scripts/run_sql.sh source/oltp/run_candidate_publish.sql "release_id=$release" "reporting_month=${month//-/}"
+ORACLE_USER=loan_oltp scripts/run_sql.sh source/oltp/run_candidate_publish.sql "release_id=$release" "reporting_month=${month//-/}"
 
 step "4. review one case in the web application"
 scripts/10_set_demo_passwords.sh

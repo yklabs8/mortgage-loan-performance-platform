@@ -41,7 +41,7 @@ class CandidateWebTest {
     @Autowired ReviewService service;
     @Autowired javax.sql.DataSource dataSource;
     final List<Long> ids = new ArrayList<>();
-    String delivery;
+    long delivery;
     String prefix;
     long evidenceId;
 
@@ -54,14 +54,16 @@ class CandidateWebTest {
 
     @BeforeEach
     void fixtures() throws Exception {
-        delivery = UUID.randomUUID().toString().replace("-", "");
-        prefix = "T" + delivery.substring(0, 7);
+        prefix = "T" + UUID.randomUUID().toString().replace("-", "").substring(0, 7);
         try (var c = ownerConnection()) {
             var j = JdbcClient.create(new SingleConnectionDataSource(c, true));
+            long rule = j.sql("select min(rule_version_id) from review_rule_version").query(Long.class).single();
             j.sql("""
-                insert into review_candidate_delivery (delivery_id, manifest_sha256, manifest_json, status)
-                values (hextoraw(:d), :sha, '{}', 'PUBLISHED')
-                """).param("d", delivery).param("sha", "a".repeat(64)).update();
+                insert into review_candidate_delivery (source_release_id, reporting_month, rule_version_id, set_sha256, status)
+                values (:release, date '2020-06-01', :rule, :sha, 'PUBLISHED')
+                """).param("release", prefix).param("rule", rule).param("sha", "a".repeat(64)).update();
+            delivery = j.sql("select delivery_id from review_candidate_delivery where source_release_id=:release")
+                .param("release", prefix).query(Long.class).single();
             for (int i=0; i<105; i++) {
                 long id = CandidateFixtures.insert(j, prefix + String.format("%04d", i));
                 ids.add(id);
@@ -77,16 +79,16 @@ class CandidateWebTest {
         j.sql("""
             insert into review_evidence (candidate_id, delivery_id, rule_version_id, data_source,
                 loan_identifier, reporting_month, source_release_id, rule_code, version_no,
-                min_delinquency_status, property_state, content_sha256, current_loan_delinquency_status,
+                min_delinquency_status, property_state, current_loan_delinquency_status,
                 origination_year, first_payment_date, original_upb)
-            select candidate_id, hextoraw(:d), rule_version_id, data_source, loan_identifier,
-                reporting_month, source_release_id, 'DLQ60_ENTRY', 1, 2, :state, :sha, '02',
+            select candidate_id, :d, rule_version_id, data_source, loan_identifier,
+                reporting_month, source_release_id, 'DLQ60_ENTRY', 1, 2, :state, '02',
                 2010, date '2010-01-01', 1000
             from review_candidate where candidate_id=:id
             """).param("d", delivery).param("state", hash.equals("a") ? "CA" : "NY")
-            .param("sha", hash.repeat(64)).param("id", id).update();
-        long eid = j.sql("select evidence_id from review_evidence where candidate_id=:id and content_sha256=:sha")
-            .param("id", id).param("sha", hash.repeat(64)).query(Long.class).single();
+            .param("id", id).update();
+        long eid = j.sql("select evidence_id from review_evidence where candidate_id=:id")
+            .param("id", id).query(Long.class).single();
         j.sql("insert into review_evidence_month (evidence_id, monthly_reporting_period, current_loan_delinquency_status) values (:e, date '2020-06-01', '02')")
             .param("e", eid).update();
         return eid;
@@ -101,7 +103,7 @@ class CandidateWebTest {
                 j.sql("delete from review_evidence where candidate_id=:id").param("id", id).update();
                 j.sql("delete from review_candidate where candidate_id=:id").param("id", id).update();
             }
-            j.sql("delete from review_candidate_delivery where delivery_id=hextoraw(:d)").param("d", delivery).update();
+            j.sql("delete from review_candidate_delivery where delivery_id=:d").param("d", delivery).update();
             c.commit();
         }
     }
