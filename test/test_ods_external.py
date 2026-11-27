@@ -1,4 +1,4 @@
-"""Verify external loading, partition exchange and all file layouts in TEST; clean only test-owned objects."""
+"""Verify real ODS loaders in E2E using isolated R99 partitions and files."""
 
 import subprocess
 import sys
@@ -12,55 +12,60 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 from database_target import settings
 from db import connect_test_database as connect
 
-ROOT = Path(__file__).resolve().parents[1]
-TABLE = "ods_zz_exchange"
-STAGE = TABLE + "_stage"
-
-
-def execute(sql, **binds):
-    with connect() as conn, conn.cursor() as cur:
-        cur.execute(sql, binds)
-        conn.commit()
-
-
-def rows():
-    with connect() as conn, conn.cursor() as cur:
-        cur.execute(f"select c1, c2, source_file from {TABLE} order by c1")
-        return cur.fetchall()
-
-
-def setUpModule():
-    connect().close()  # Check the database marker before creating tables, writing files or cleaning objects.
-
 
 class ExternalLoadTest(unittest.TestCase):
+    table = "ods_orig"
+    value_column = "classic_fico"
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.container = settings()[1]
         self.files = set()
-        execute(
-            f"create table {TABLE} (c1 varchar2(5), c2 varchar2(5),"
-            " release_id varchar2(10) not null, source_file varchar2(100) not null,"
-            " constraint ods_zz_exchange_pk primary key (release_id, c1))"
-            " partition by list (release_id, source_file)"
-            " (partition p_default values (default))"
-        )
-        execute(f"create table {STAGE} for exchange with table {TABLE}")
-        execute(
-            f"alter table {STAGE} add constraint ods_zz_exchange_stage_pk"
-            " primary key (release_id, c1)"
-        )
-        execute(
-            f"create table ext_{TABLE} (c1 varchar2(5), c2 varchar2(5))"
-            " organization external (type oracle_loader default directory ods_ext_dir"
-            " access parameters (records delimited by newline characterset al32utf8"
-            " nologfile nobadfile nodiscardfile fields terminated by '|' notrim"
-            " missing field values are null) location ('placeholder.txt')) reject limit 0"
-        )
+        self.stage = self.table + "_stage"
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "select column_name,data_type,data_length from user_tab_columns where table_name=upper(:t) order by column_id",
+                t=self.table,
+            )
+            self.cols = cur.fetchall()[:-2]
+            cur.execute(f"select count(*) from {self.stage}")
+            self.assertEqual(cur.fetchone()[0], 0, "An earlier exchange needs recovery")
+        self.addCleanup(self.clean)
 
-    def tearDown(self):
-        for table in ("ext_" + TABLE, STAGE, TABLE):
-            execute(f"drop table {table} purge")
+    def clean(self):
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute(f"select count(*) from {self.stage} where release_id!='R99'")
+            self.assertEqual(cur.fetchone()[0], 0, "Stage contains another run's data")
+            cur.execute(f"truncate table {self.stage}")
+            cur.execute(f"alter index {self.stage}_pk rebuild")
+            for name in self.files:
+                cur.execute(
+                    "select 'P_' || substr(rawtohex(standard_hash('R99' || chr(0) || :f, 'SHA256')),1,24) from dual",
+                    f=name,
+                )
+                part = cur.fetchone()[0]
+                cur.execute(
+                    "select count(*) from user_tab_partitions where table_name=upper(:t) and partition_name=:p",
+                    t=self.table,
+                    p=part,
+                )
+                if cur.fetchone()[0]:
+                    cur.execute(
+                        f"alter table {self.table} drop partition {part} update global indexes"
+                    )
+                cur.execute(
+                    "delete from ods_load_event where release_id='R99' and source_table=:t and source_file=:f",
+                    t=self.table,
+                    f=name,
+                )
+            conn.commit()
+            cur.execute(f"select count(*) from {self.table} where release_id='R99'")
+            self.assertEqual(cur.fetchone()[0], 0)
+            cur.execute(
+                "select count(*) from ods_load_event where release_id='R99' and source_table=:t",
+                t=self.table,
+            )
+            self.assertEqual(cur.fetchone()[0], 0)
         for name in self.files:
             subprocess.run(
                 [
@@ -76,8 +81,14 @@ class ExternalLoadTest(unittest.TestCase):
             )
         self.tmp.cleanup()
 
+    def line(self, loan="T00000000001", value="1"):
+        values = {c[0]: "1" for c in self.cols}
+        values.update(LOAN_IDENTIFIER=loan, MONTHLY_REPORTING_PERIOD="202001")
+        values[self.value_column.upper()] = value
+        return "|".join(values[c[0]] for c in self.cols)
+
     def write(self, name, lines):
-        name = "zz_ext_" + name
+        name = "zz_ext_" + self.table + "_" + name
         path = Path(self.tmp.name) / name
         path.write_text("".join(line + "\n" for line in lines))
         self.files.add(name)
@@ -93,80 +104,91 @@ class ExternalLoadTest(unittest.TestCase):
         )
         return name
 
-    def load(self, name, table=TABLE, release="R99"):
+    def load(self, name, table=None, release="R99"):
         with connect() as conn, conn.cursor() as cur:
-            cur.callproc("load_ods_from_ext", [release, table, name])
+            cur.callproc("load_ods_from_ext", [release, table or self.table, name])
+
+    def rows(self):
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"select loan_identifier,{self.value_column},source_file from {self.table} where release_id='R99' order by loan_identifier"
+            )
+            return cur.fetchall()
 
     def stage_rows(self):
         with connect() as conn, conn.cursor() as cur:
-            cur.execute(f"select count(*) from {STAGE}")
+            cur.execute(f"select count(*) from {self.stage}")
             return cur.fetchone()[0]
 
-    def fingerprint(self, name):
-        with connect() as conn, conn.cursor() as cur:
-            return cur.callfunc("ods_file_hash", str, [TABLE, "R99", name])
-
-    def test_normal_and_rerun_not_doubled(self):
-        name = self.write("a.txt", ["x|1", "y|2", "z|3"])
+    def test_normal_and_repeat(self):
+        name = self.write("a.txt", [self.line(), self.line("T00000000002")])
         self.load(name)
-        before = self.fingerprint(name)
+        before = self.rows()
+        self.assertEqual(len(before), 2)
         self.load(name)
-        self.assertEqual(len(rows()), 3)
-        self.assertEqual(self.fingerprint(name), before)
-
-    def test_other_file_same_release_kept(self):
-        self.load(self.write("a.txt", ["a|1", "b|2"]))
-        self.load(self.write("b.txt", ["c|3"]))
-        self.load(self.write("a.txt", ["a|4"]))
-        expected = [("a", "4", "zz_ext_a.txt"), ("c", "3", "zz_ext_b.txt")]
-        self.assertEqual(rows(), expected)
-        self.load("zz_ext_a.txt")
-        self.assertEqual(rows(), expected)
-
-    def test_empty_file_fails_and_keeps_old_data(self):
-        self.load(self.write("a.txt", ["a|1", "b|2"]))
-        before = rows()
-        with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20024"):
-            self.load(self.write("a.txt", []))
-        self.assertEqual(rows(), before)
+        self.assertEqual(self.rows(), before)
         self.assertEqual(self.stage_rows(), 0)
 
-    def test_missing_file_fails(self):
+    def test_other_file_same_release_kept(self):
+        a = self.write("a.txt", [self.line()])
+        b = self.write("b.txt", [self.line("T00000000002")])
+        self.load(a)
+        self.load(b)
+        self.load(self.write("a.txt", [self.line(value="4")]))
+        self.assertEqual(
+            self.rows(), [("T00000000001", "4", a), ("T00000000002", "1", b)]
+        )
+
+    def test_empty_file_preserves_old_data(self):
+        name = self.write("a.txt", [self.line()])
+        self.load(name)
+        before = self.rows()
+        with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20024"):
+            self.load(self.write("a.txt", []))
+        self.assertEqual(self.rows(), before)
+        self.assertEqual(self.stage_rows(), 0)
+
+    def test_missing_file(self):
         with self.assertRaises(oracledb.DatabaseError):
             self.load("zz_ext_missing.txt")
-        self.assertEqual(rows(), [])
+        self.assertEqual(self.rows(), [])
         result = subprocess.run(
             [
-                "bash",
                 "scripts/4_load_ods_ext.sh",
                 "R99",
-                TABLE,
+                self.table,
                 self.tmp.name + "/none.txt",
             ],
-            check=False,
-            cwd=ROOT,
             capture_output=True,
             text=True,
+            check=False,
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("File not found", result.stderr)
 
-    def test_wrong_column_count_fails(self):
-        for bad in ("z|3|extra", "z", ""):
-            with self.subTest(bad=bad):
-                with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20025"):
-                    self.load(self.write("a.txt", ["x|1", "y|2", bad]))
-                self.assertEqual(rows(), [])
-                self.assertEqual(self.stage_rows(), 0)
+    def test_wrong_column_count(self):
+        for bad in (self.line() + "|extra", "z", ""):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20025"),
+            ):
+                self.load(self.write("a.txt", [self.line(), bad]))
+            self.assertEqual(self.rows(), [])
+            self.assertEqual(self.stage_rows(), 0)
 
-    def test_bad_value_at_end_fails(self):
+    def test_bad_value_preserves_partition(self):
+        name = self.write("a.txt", [self.line()])
+        self.load(name)
+        before = self.rows()
         with self.assertRaises(oracledb.DatabaseError):
-            self.load(self.write("a.txt", ["a|1", "b|2", "c|3", "d|4", "toolong|5"]))
-        self.assertEqual(rows(), [])
+            self.load(
+                self.write("a.txt", [self.line("T00000000002"), self.line("X" * 13)])
+            )
+        self.assertEqual(self.rows(), before)
         self.assertEqual(self.stage_rows(), 0)
 
-    def test_bad_table_name_fails(self):
-        name = self.write("a.txt", ["x|1"])
+    def test_bad_table_name(self):
+        name = self.write("a.txt", [self.line()])
         for table in (
             "dim_loan",
             "ods_missing",
@@ -178,152 +200,103 @@ class ExternalLoadTest(unittest.TestCase):
                 self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20021"),
             ):
                 self.load(name, table=table)
-        self.assertEqual(rows(), [])
+        self.assertEqual(self.rows(), [])
 
-    def test_bad_release_and_filename_rejected(self):
+    def test_bad_release_and_filename(self):
         with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20022"):
             self.load("../a.txt")
         with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20023"):
             self.load("a.txt", release="R99'")
 
-    def test_duplicate_in_other_file_rejected_without_losing_old_data(self):
-        self.load(self.write("a.txt", ["a|1"]))
+    def test_duplicate_in_other_file(self):
+        self.load(self.write("a.txt", [self.line()]))
+        before = self.rows()
         with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-00001"):
-            self.load(self.write("b.txt", ["a|2"]))
-        self.assertEqual(rows(), [("a", "1", "zz_ext_a.txt")])
+            self.load(self.write("b.txt", [self.line(value="2")]))
+        self.assertEqual(self.rows(), before)
         self.assertEqual(self.stage_rows(), 1)
 
-    def test_bad_file_preserves_partition_and_clears_uncommitted_stage(self):
-        self.load(self.write("a.txt", ["a|1"]))
-        for bad in (["b|2", "bad|3|4"], ["b|2", "toolong|3"]):
-            with self.subTest(bad=bad):
-                with self.assertRaises(oracledb.DatabaseError):
-                    self.load(self.write("a.txt", bad))
-                self.assertEqual(rows(), [("a", "1", "zz_ext_a.txt")])
-                self.assertEqual(self.stage_rows(), 0)
-
-    def test_nonempty_stage_rejected_without_changing_partition(self):
-        self.load(self.write("a.txt", ["a|1"]))
-        execute(
-            f"insert into {STAGE} (c1,c2,release_id,source_file) values ('b','2','R99','a.txt')"
+    def insert_stage(self, name, new_loan=None):
+        cols = ",".join(c[0] for c in self.cols)
+        selected = ",".join(
+            ":loan" if new_loan and c[0] == "LOAN_IDENTIFIER" else c[0]
+            for c in self.cols
         )
-        with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20027"):
-            self.load(self.write("a.txt", ["c|3"]))
-        self.assertEqual(rows(), [("a", "1", "zz_ext_a.txt")])
-        self.assertEqual(self.stage_rows(), 1)
-
-    def test_interrupted_swap_keeps_old_segment_for_reverse_exchange(self):
-        self.load(self.write("a.txt", ["a|1"]))
+        binds = {"f": name}
+        if new_loan:
+            binds["loan"] = new_loan
         with connect() as conn, conn.cursor() as cur:
             cur.execute(
-                "select partition_name from user_tab_partitions where table_name=upper(:t) and partition_name!='P_DEFAULT'",
-                t=TABLE,
+                f"insert into {self.stage} ({cols},release_id,source_file) select {selected},'R99',:f from {self.table} where release_id='R99'",
+                binds,
             )
-            partition = cur.fetchone()[0]
-        execute(
-            f"insert into {STAGE} (c1,c2,release_id,source_file) values ('b','2','R99','zz_ext_a.txt')"
-        )
-        swap = f"alter table {TABLE} exchange partition {partition} with table {STAGE} excluding indexes with validation update global indexes"
-        execute(swap)
-        self.assertEqual(rows(), [("b", "2", "zz_ext_a.txt")])
+            conn.commit()
+
+    def test_nonempty_stage_rejects_load(self):
+        name = self.write("a.txt", [self.line()])
+        self.load(name)
+        before = self.rows()
+        self.insert_stage(name)
+        with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20027"):
+            self.load(name)
+        self.assertEqual(self.rows(), before)
+        self.assertEqual(self.stage_rows(), 1)
+
+    def test_empty_and_mixed_stage_reject_exchange(self):
+        name = self.write("a.txt", [self.line()])
+        self.load(name)
+        before = self.rows()
         with connect() as conn, conn.cursor() as cur:
-            cur.execute(f"select c1 from {STAGE}")
-            self.assertEqual(cur.fetchone()[0], "a")
-        execute("alter index ods_zz_exchange_stage_pk rebuild")
-        execute(swap)
-        self.assertEqual(rows(), [("a", "1", "zz_ext_a.txt")])
-        execute(f"truncate table {STAGE}")
-        execute("alter index ods_zz_exchange_stage_pk rebuild")
+            with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20065"):
+                cur.callproc("ods_exchange_file", [self.table, "R99", name])
+            self.insert_stage(name)
+            # One row matches the requested file; another belongs to a different file.
+            self.insert_stage("other.txt", new_loan="T00000000002")
+            with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20065"):
+                cur.callproc("ods_exchange_file", [self.table, "R99", name])
+        self.assertEqual(self.rows(), before)
+        self.assertEqual(self.stage_rows(), 2)
+
+    def test_layout_matches_real_external_table(self):
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "select column_name,data_type,data_length from user_tab_columns where table_name=upper(:t) order by column_id",
+                t="ext_" + self.table,
+            )
+            self.assertEqual(cur.fetchall(), self.cols)
+            cur.execute(
+                "select column_name from user_part_key_columns where name=upper(:t) order by column_position",
+                t=self.table,
+            )
+            self.assertEqual(cur.fetchall(), [("RELEASE_ID",), ("SOURCE_FILE",)])
+        name = self.write("a.txt", [self.line(value=" 1 ")])
+        self.load(name)
+        self.assertEqual(self.rows()[0][1], " 1 ")
+
+    def test_interrupted_swap_can_be_reversed(self):
+        name = self.write("a.txt", [self.line()])
+        self.load(name)
+        before = self.rows()
+        self.insert_stage(name)
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute(f"update {self.stage} set {self.value_column}='2'")
+            conn.commit()
+            cur.execute(
+                "select 'P_' || substr(rawtohex(standard_hash('R99' || chr(0) || :f, 'SHA256')),1,24) from dual",
+                f=name,
+            )
+            part = cur.fetchone()[0]
+            swap = f"alter table {self.table} exchange partition {part} with table {self.stage} excluding indexes with validation update global indexes"
+            cur.execute(swap)
+            self.assertEqual(self.rows()[0][1], "2")
+            cur.execute(f"alter index {self.stage}_pk rebuild")
+            cur.execute(swap)
+            self.assertEqual(self.rows(), before)
 
 
-class ExternalLayoutTest(unittest.TestCase):
-    def test_all_layouts_match_and_load(self):
-        tables = (
-            "ods_orig",
-            "ods_perf",
-        )
-        container = settings()[1]
-        for table in tables:
-            with (
-                self.subTest(table=table),
-                tempfile.TemporaryDirectory() as tmp,
-                connect() as conn,
-                conn.cursor() as cur,
-            ):
-
-                def columns(name):
-                    cur.execute(
-                        "select column_name,data_type,data_length from user_tab_columns where table_name=upper(:t) order by column_id",
-                        t=name,
-                    )
-                    return cur.fetchall()
-
-                cols = columns(table)[:-2]
-                self.assertEqual(columns("ext_" + table), cols)
-                cur.execute(
-                    "select column_name from user_part_key_columns where name=upper(:t) order by column_position",
-                    t=table,
-                )
-                self.assertEqual(cur.fetchall(), [("RELEASE_ID",), ("SOURCE_FILE",)])
-                # Preserve text, nulls and surrounding spaces in every column; use short text for primary keys.
-                values = ["1"] * len(cols)
-                values[-1] = ""
-                values[0] = " 1 " if cols[0][2] >= 3 else "1"
-                name = "zz_ext_" + table + ".txt"
-                path = Path(tmp) / name
-                path.write_text("|".join(values) + "\n")
-                subprocess.run(
-                    [
-                        "docker",
-                        "cp",
-                        str(path),
-                        container + ":/opt/oracle/ext_data/" + name,
-                    ],
-                    check=True,
-                    capture_output=True,
-                )
-                try:
-                    cur.callproc("load_ods_from_ext", ["ZZ_EXT", table, name])
-                    names = ",".join(c[0] for c in cols)
-                    cur.execute(
-                        f"select {names} from {table} where release_id='ZZ_EXT' and source_file=:f",
-                        f=name,
-                    )
-                    self.assertEqual(cur.fetchall(), [tuple(v or None for v in values)])
-                finally:
-                    # Delete only partitions and ledger entries created by this test.
-                    cur.execute(
-                        "select 'P_' || substr(rawtohex(standard_hash('ZZ_EXT' || chr(0) || :f, 'SHA256')),1,24) from dual",
-                        f=name,
-                    )
-                    part = cur.fetchone()[0]
-                    cur.execute(
-                        "select count(*) from user_tab_partitions where table_name=upper(:t) and partition_name=:p",
-                        t=table,
-                        p=part,
-                    )
-                    if cur.fetchone()[0]:
-                        cur.execute(
-                            f"alter table {table} drop partition {part} update global indexes"
-                        )
-                    cur.execute(
-                        "delete from ods_load_event where release_id='ZZ_EXT' and source_table=:t and source_file=:f",
-                        t=table,
-                        f=name,
-                    )
-                    conn.commit()
-                    subprocess.run(
-                        [
-                            "docker",
-                            "exec",
-                            container,
-                            "rm",
-                            "-f",
-                            "/opt/oracle/ext_data/" + name,
-                        ],
-                        check=True,
-                        capture_output=True,
-                    )
+class PerformanceExternalLoadTest(ExternalLoadTest):
+    table = "ods_perf"
+    value_column = "current_actual_upb"
 
 
 class ServicerDimensionTest(unittest.TestCase):

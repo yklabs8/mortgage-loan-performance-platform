@@ -1,6 +1,6 @@
 -- Name: load_ods_from_ext.sql
 -- Purpose: Oracle validates column and row counts, loads raw text into staging, then exchanges the file partition into ODS.
--- Requires: matching ext_ table, ext_ods_raw_line, stage, ods_file_hash and ods_exchange_file.
+-- Requires: matching ext_ table, ext_ods_raw_line, stage and ods_exchange_file.
 -- Called by: scripts/4_load_ods_ext.sh after copying the source into ODS_EXT_DIR.
 
 create or replace procedure load_ods_from_ext(
@@ -15,12 +15,9 @@ create or replace procedure load_ods_from_ext(
    l_column_count pls_integer;
    l_file_rows pls_integer;
    l_bad_rows pls_integer;
-   l_deleted pls_integer;
    l_inserted pls_integer;
    l_stage varchar2(30);
-   l_partitioned varchar2(3);
    l_stage_rows pls_integer;
-   l_stage_hash varchar2(100);
 begin
    -- Require a safe ods_ identifier and a matching ext_ external table.
    l_table := lower(in_table);
@@ -43,9 +40,6 @@ begin
    end if;
    l_ext_table := 'ext_' || l_table;
    l_stage := l_table || '_stage';
-   select partitioned into l_partitioned
-   from user_tables
-   where table_name = upper(l_table);
 
    -- Select data columns in table order, excluding release_id and source_file.
    select
@@ -96,37 +90,22 @@ begin
       );
    end if;
 
-   if l_partitioned = 'YES' then
-      execute immediate
-         'select count(*) from ' || dbms_assert.simple_sql_name(l_stage)
-         into l_stage_rows;
-      if l_stage_rows != 0 then
-         raise_application_error(
-            -20027
-            , 'Stage is not empty; inspect the previous exchange'
-            || ' before retrying'
-         );
-      end if;
-      execute immediate
-         'insert into ' || dbms_assert.simple_sql_name(l_stage)
-         || ' (' || l_columns || ', release_id, source_file) select '
-         || l_columns
-         || ', :1, :2 from ' || dbms_assert.simple_sql_name(l_ext_table)
-         using in_release_id, in_file_name;
-      l_deleted := 0;
-   else
-      execute immediate
-         'delete from ' || dbms_assert.simple_sql_name(l_table)
-         || ' where release_id = :1 and source_file = :2'
-         using in_release_id, in_file_name;
-      l_deleted := sql%rowcount;
-      execute immediate
-         'insert into ' || dbms_assert.simple_sql_name(l_table)
-         || ' (' || l_columns || ', release_id, source_file) select '
-         || l_columns
-         || ', :1, :2 from ' || dbms_assert.simple_sql_name(l_ext_table)
-         using in_release_id, in_file_name;
+   execute immediate
+      'select count(*) from ' || dbms_assert.simple_sql_name(l_stage)
+      into l_stage_rows;
+   if l_stage_rows != 0 then
+      raise_application_error(
+         -20027
+         , 'Stage is not empty; inspect the previous exchange'
+         || ' before retrying'
+      );
    end if;
+   execute immediate
+      'insert into ' || dbms_assert.simple_sql_name(l_stage)
+      || ' (' || l_columns || ', release_id, source_file) select '
+      || l_columns
+      || ', :1, :2 from ' || dbms_assert.simple_sql_name(l_ext_table)
+      using in_release_id, in_file_name;
    l_inserted := sql%rowcount;
 
    -- Reconcile inserted rows against the source row count.
@@ -140,29 +119,13 @@ begin
          || ' rows; mismatch, rolled back'
       );
    end if;
-   if l_partitioned = 'YES' then
-      l_stage_hash := ods_file_hash(l_stage, in_release_id, in_file_name);
-      commit;
-      ods_exchange_file(l_table, in_release_id, in_file_name, l_stage_hash);
-      dbms_output.put_line(
-         l_table || ' ' || in_release_id || ' ' || in_file_name
-         || ': external table loaded '
-         || l_inserted
-         || ' rows; partition exchange complete'
-      );
-   else
-      insert into ods_load_event (release_id, source_table, source_file)
-      values (in_release_id, l_table, in_file_name);
-      commit;
-      dbms_output.put_line(
-         l_table || ' ' || in_release_id || ' ' || in_file_name
-         || ': removed old rows ' || l_deleted || ' rows; file '
-         || l_file_rows
-         || ' rows, loaded '
-         || l_inserted
-         || ' rows; counts match'
-      );
-   end if;
+   commit;
+   ods_exchange_file(l_table, in_release_id, in_file_name);
+   dbms_output.put_line(
+      l_table || ' ' || in_release_id || ' ' || in_file_name
+      || ': external table loaded ' || l_inserted
+      || ' rows; partition exchange complete'
+   );
    exception
       when others then
          rollback;

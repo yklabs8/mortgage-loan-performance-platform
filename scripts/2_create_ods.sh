@@ -8,7 +8,7 @@ for table in ods_orig ods_perf; do
   scripts/run_sql.sh "source/ods/$table.sql"
 done
 for file in source/ods/ods_exchange_stages.sql source/ods/ods_load_event.sql \
-  checks/ods_file_hash.sql source/ods/ods_exchange_file.sql \
+  source/ods/ods_exchange_file.sql \
   source/ods/ext_ods_tables.sql \
   source/ods/load_ods_from_ext.sql checks/check_invalid_objects.sql; do
   scripts/run_sql.sh "$file"
