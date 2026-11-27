@@ -21,13 +21,13 @@ Run these commands from the repository root in a bash shell. You need Docker and
    scripts/0_start_db.sh
    ```
 
-2. Create the `loan_dw` schema once. The creation script asks you to set a database password. After creating the Python environment in step 3, run `.venv/bin/python python/password_store.py set loan_dw` to save that same password to `~/.config/loan-dw/passwords.json`. Later commands read it from this file, which stays outside the repository and is readable only by you.
+2. Create the `loan_dw` schema once. The creation script asks you to set a database password. Step 3 saves that same password to `~/.config/loan-dw/passwords.json`. Later commands read it from this file, which stays outside the repository and is readable only by you.
 
    ```bash
    scripts/1_create_db_user.sh loan_dw
    ```
 
-3. Create the Python environment and deploy the two ODS tables, staging tables, directory grant, external tables, fingerprint function, and external loader. Deploy once to a new schema.
+3. Create the Python environment and deploy the two ODS tables, staging tables, directory grant, external tables, and external loader. Deploy once to a new schema.
 
    ```bash
    python3.11 -m venv .venv
@@ -50,7 +50,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
    `build` records every non-hidden file under `../data/raw` with its release folder; `verify` must finish with “All N files in the manifest match” before loading. Keep the manifest outside that directory so it cannot list itself. To verify the exact archives listed in `docs/raw_manifest.csv`, instead use `../data/raw` as the raw directory and that CSV as the manifest; missing listed archives make verification fail.
 
-5. Inspect and extract each archive with Python's standard library. Choose the table names from the two filenames shown by the listing, not from the origination year. The example commands below assume the July 2026 or later layout.
+5. Inspect and extract each archive with Python's standard library. Choose the table names from the two filenames shown by the listing, not from the origination year. The example commands below assume the Release 47 layout.
 
    ```bash
    for YEAR in $YEARS; do
@@ -72,9 +72,9 @@ Run these commands from the repository root in a bash shell. You need Docker and
    scripts/run_sql.sh source/ods/gather_ods_stats.sql
    ```
 
-   The shell script copies each file into the Oracle container and removes that copy on exit. Oracle validates the file's column and row counts, loads the exchange stage, and compares its fingerprint before and after partition exchange.
+   The shell script copies each file into the Oracle container and removes that copy on exit. Oracle validates the file's column and row counts, loads the exchange stage, and exchanges the file partition only when the stage contains that file alone.
 
-7. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture. Save the three account passwords first. The script deploys each file as its owner in dependency order, marks this database as a TEST environment (the write tests refuse to run anywhere else, so use a development database), grows the USERS tablespace file to 8 GB if smaller (the four sample years fill about half of it), creates the least-privilege web account `loan_app`, and finishes with a SQL test that logs in as that account. Run it once on a new database.
+7. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture. Save the three account passwords first. The script deploys each file as its owner in dependency order, grows the USERS tablespace file to 8 GB if smaller (the four sample years fill about half of it), creates the least-privilege web account `loan_app`. Run it once on a new database.
 
    ```bash
    .venv/bin/python python/password_store.py set loan_oltp
@@ -97,15 +97,15 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
    The warehouse loader validates and exchanges the release fact partition before recomputing summaries. If summary processing fails after exchange, the detail is already new: investigate and rerun.
 
-9. Select review candidates and publish them to the review database. The PL/SQL procedure `candidate_publish.stage_month` applies the review rule in effect for the reporting month to the release: a loan becomes a candidate when it is 60+ days delinquent this month and was not last month. It stages each candidate with its origination fields and up to 13 months of history, and a SHA-256 digest of that evidence. The importer locks publication and merges the selected candidates and evidence in one transaction. The delivery ID is derived from the staged content, so running the same month again changes nothing. Choose a reporting month represented in the fact table.
+9. Select and publish review candidates with one PL/SQL procedure. `candidate_publish.publish_month` locks publication, applies the review rule effective for the reporting month, and selects loans that are 60+ days delinquent this month and were not last month. The procedure computes one SHA-256 digest over the entire candidate and evidence snapshot, then inserts the candidates, their origination fields, and up to 13 months of history in one transaction. The delivery ledger assigns an identity number, with a unique key on release, month, and rule version. Repeating identical content returns immediately; changed content for an already published collection is rejected. Failures roll back business writes and record `FAILED` separately. Choose a month represented in the fact table.
 
     ```bash
     MONTH=2009-06-01
     scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
-    .venv/bin/python python/candidate_import.py "$RELEASE" "$MONTH"
+    ORACLE_USER=loan_oltp scripts/run_sql.sh source/oltp/run_candidate_publish.sql "release_id=$RELEASE" "reporting_month=${MONTH//-/}"
     ```
 
-    Candidate tables and indexes share a 32 MiB budget, with at least 500 MiB free in USERS; the importer reserves 4 KiB per evidence row, 1 KiB per monthly row, and 4 MiB overhead before reading staged data.
+    Candidate tables and indexes share a 32 MiB budget, with at least 500 MiB free in USERS; the procedure reserves 4 KiB per evidence row, 1 KiB per monthly row, and 4 MiB overhead before persistent writes.
 
     With the four sample years of R47 and June 2009, 466 candidates are published (from the 2006 and 2007 vintages; the later two had not yet been originated).
 
@@ -124,7 +124,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
 ## End-to-end test
 
-`scripts/run_end_to_end.sh` runs steps 1–10 on an empty database in one go and stops at the first failure: it deploys every object, loads the sample years, builds every layer, publishes candidates for one month and proves a second run changes nothing, starts the web application and walks one case through open, assign, note, escalate, and close over HTTP as the two demo users, captures the review changes into the warehouse, reconciles them with OLTP, checks the monthly review report, and prints the space each layer uses. It commits data, so it runs only against the `E2E` database target: a separate container on port 1524 with its own data volume.
+`scripts/run_end_to_end.sh` runs steps 1–10 on an empty database in one go and stops at the first failure: it deploys every object, loads the sample years, builds every layer, publishes candidates for one month and proves a second run changes nothing, starts the web application and walks one case through open, assign, note, escalate, and close over HTTP as the two demo users, captures the review changes into the warehouse, reconciles them with OLTP, checks the monthly review report. It commits data, so it runs only against the `E2E` database target: a separate container on port 1524 with its own data volume.
 
 ```bash
 docker volume create oracle-e2e-data
@@ -135,10 +135,7 @@ scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015 > logs/e2e.log 2>&1
 tail -n 30 logs/e2e.log
 ```
 
-The run ends with “End-to-end test passed”. It takes about 20 minutes on a laptop. After acceptance, the four-year warehouse account occupies 5,487.88 MiB of segments and the review account 4.19 MiB. Segment allocation and allocated database files are different measurements.
-
-Before loading a fresh end-to-end database, bound its undo growth. In `FREEPDB1`, keep `UNDO_RETENTION` at its default and set every undo data file to `AUTOEXTEND ON NEXT 64M MAXSIZE 2G`. Record `DBA_DATA_FILES` and `DBA_SEGMENTS` before and after the run. Allocated data-file size and occupied segment space are different measurements; neither alone defines the edition's internal capacity calculation. If a transaction exhausts undo, investigate its transaction size and divide independent work into bounded batches while preserving validation and publication guarantees; do not raise this undo limit.
-
+The run ends with “End-to-end test passed” and takes about 20 minutes on a laptop. The four sample years require an 8 GiB USERS data file, plus database system files and source-file disk space. In `FREEPDB1`, undo data files use `AUTOEXTEND ON NEXT 64M MAXSIZE 2G`, with default `UNDO_RETENTION`; record allocated file size and occupied segment space separately before and after acceptance.
 
 ## Dashboards
 
@@ -150,7 +147,23 @@ The Tableau workbook `dashboards/loan_risk_dashboards.twb` has four dashboards: 
 
 ## Tests
 
-The tests write data and roll it back, so they run only on a database marked TEST (step 8). Run step 10's rule sync and extraction once before the SQL tests, so the rule and user dimensions are populated.
+After the end-to-end run, execute the complete test sequence:
+
+```bash
+scripts/run_tests.sh
+```
+
+The script sets `LOAN_DW_TARGET=E2E`, writes each step's output to `logs/tests/`, stops at the first failure, and prints `All tests passed` only when every check succeeds. The script never installs utPLSQL. The commands below run individual checks against the same end-to-end database; no tests run on the development database or its demonstration data.
+
+```bash
+export LOAN_DW_TARGET=E2E
+.venv/bin/ruff check python test
+.venv/bin/ruff format --check python test
+.venv/bin/sqlfluff lint source checks test
+scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
+scripts/run_sql.sh source/dwd/run_cdc_review.sql
+.venv/bin/python python/check_app_privileges.py
+```
 
 Python tests cover ODS loading and exchange, candidate selection, transaction rollback, repeated publication, and concurrent publication.
 
@@ -164,7 +177,7 @@ Web application tests (security requirements, full workflow from candidate to mo
 scripts/11_run_app.sh test
 ```
 
-SQL tests. The five suites below use [utPLSQL](https://github.com/utPLSQL/utPLSQL) v3.2.3, installed into the database with grants for `loan_dw`, `loan_oltp`, and `loan_test`; each file is deployed first and then run. The framework installation must also grant `create procedure` to `loan_test`, so this dedicated test account can compile its own test packages. Run `grant create procedure to loan_test;` as an administrator in `FREEPDB1` before deploying the suites:
+**utPLSQL installation before deploying suites.** The five suites below use [utPLSQL](https://github.com/utPLSQL/utPLSQL) v3.2.3, installed into the database with grants for `loan_dw`, `loan_oltp`, and `loan_test`; each file is deployed first and then run. Install the framework in the end-to-end database before running `scripts/run_tests.sh`. The framework installation must also grant `create procedure` to `loan_test`, so this dedicated test account can compile its own test packages. Run `grant create procedure to loan_test;` as an administrator in `FREEPDB1` before deploying the suites:
 
 ```bash
 ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_review_workflow.sql
@@ -182,11 +195,10 @@ ORACLE_USER=loan_test scripts/run_sql.sh test/run_utplsql.sql suite_name=test_ad
 These SQL checks need no framework:
 
 ```bash
-.venv/bin/python python/check_app_privileges.py
 ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_oltp_dw_privileges.sql
 scripts/run_sql.sh test/test_dw_oltp_write_privileges.sql
 scripts/run_sql.sh test/test_review_reopen_duration.sql
 ORACLE_USER=loan_test scripts/run_sql.sh test/test_review_dq011_bypass.sql
 ```
 
-`test_review_cdc.sql` proves the late-commit case: with no overlap window a change committed after its timestamp was passed is missed, and with the 10-minute window it is caught. `check_app_privileges.py` creates its own candidate, runs `test_app_user_privileges.sql` logged in as the web account, and cleans up; the SQL test and proves it cannot drop or create tables, delete cases, change other columns, or read ODS, underlying analysis tables, or quality results.
+`test_review_cdc.sql` proves the late-commit case: with no overlap window a change committed after its timestamp was passed is missed, and with the 10-minute window it is caught. `check_app_privileges.py` creates its own candidate, runs `test_app_user_privileges.sql` logged in as the web account, and cleans up; the SQL test proves it cannot drop or create tables, delete cases, change other columns, or read ODS, underlying analysis tables, or quality results.

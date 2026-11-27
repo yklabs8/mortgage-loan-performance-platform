@@ -1,6 +1,6 @@
 # Mortgage Loan Performance Data Platform
 
-A bank-style loan risk data platform built on Freddie Mac loan-level mortgage data. It turns raw monthly loan files into a layered warehouse and three risk analyses, with data-quality controls  and feeds a loan-review application where analysts work on loans that turn delinquent.
+A bank-style loan risk data platform built on Freddie Mac loan-level mortgage data. It turns raw monthly loan files into a layered warehouse and three risk analyses, with data-quality controls, and feeds a loan-review application where analysts work on loans that turn delinquent.
 
 The data are four origination years from the Freddie Mac sample files, 2006, 2007, 2010, and 2015, chosen to span the 2008 financial crisis: each year is a random sample of 50,000 loans with its complete monthly history. All processing runs in Oracle.
 
@@ -21,7 +21,7 @@ review candidates (PL/SQL) ──► review application         Tableau dashboar
         └── review report ◄── CDC ◄──┘
 ```
 
-Every layer is built in Oracle: external tables read the source files into ODS, and PL/SQL procedures load the dimensions, the monthly fact table, the per-loan summaries, and the analysis tables. A PL/SQL procedure applies the review rule to the monthly facts and stages the loans that newly reached 60+ days delinquent, with their evidence; the importer publishes the selected candidates and evidence idempotently to the review (OLTP) database in one transaction. Analysts and managers work the cases in the review application. Change data capture copies the case changes back into the warehouse, which builds the monthly review report. The Tableau dashboards read the analysis tables. The run log records each pipeline name, arguments, status, and start/end timestamps.
+Every layer is built in Oracle: external tables read the source files into ODS, and PL/SQL procedures load the dimensions, the monthly fact table, the per-loan summaries, and the analysis tables. One PL/SQL procedure applies the effective review rule to the monthly facts and publishes loans that newly reached 60+ days delinquent, with their evidence, to the review database in one transaction. A SHA-256 digest of the complete selection makes identical publications a no-op and rejects changed content for a published month and rule version. Analysts and managers work the cases in the review application. Change data capture copies the case changes back into the warehouse, which builds the monthly review report. The Tableau dashboards read the analysis tables. The run log records each pipeline name, arguments, status, and start/end timestamps.
 
 ## Components
 
@@ -31,14 +31,12 @@ Every layer is built in Oracle: external tables read the source files into ODS, 
 | ODS layer | Loads origination and monthly files as text, tagged with release and source file; a reload replaces one file's partition as a single step. | Done |
 | Analytical star schema | Date, geography, servicer, loan, and code dimensions; release-partitioned monthly facts; per-loan summaries; eight analysis tables. | Done |
 | Data quality | Rule results and offending rows are recorded; HARD failures stop the load, invalid loan references and months can be quarantined, warnings are kept. | Done |
-| Data models | Database design and checked table DDL; logical and relational diagram images need a refresh from the trimmed schema. | Done |
+| Data models | Database design complete; model artifacts are being aligned with the installed schema (see Data models). | In progress |
 | Review application | Spring Boot pages for analysts and managers: candidate list with evidence, open, assign, note, close, escalate, reopen, monthly report, password change. Roles are checked against the database on every action; a decision made from an outdated page is refused. | Done |
-| Review candidates | A PL/SQL procedure applies the review rule to the monthly facts and stages each new 60+ loan with its origination fields and 13 months of history; the importer locks publication and merges the selected candidates and evidence idempotently in one transaction. Identical content is published once, and each case reads the single evidence record of its candidate. | Done |
+| Review candidates | One PL/SQL procedure locks publication, applies the effective review rule, and publishes each new 60+ loan with its origination fields and up to 13 months of history in one transaction. A collection digest rejects changed content for an already published month and rule version. Identical content is published once, and each case reads the single evidence record of its candidate. | Done |
 | Change data capture | Timestamp-based extraction of review changes from OLTP into case fact tables with an overlap window for late commits, a user dimension kept as SCD2, and a monthly review report reconciled against OLTP. | Done |
 | End-to-end test | One script deploys an empty database, loads the four sample years, builds every layer, publishes candidates, walks one case through the web application over HTTP, captures the changes, and checks the monthly review report. | Done |
-| Distributed processing for the full history | Extension beyond this version: processing the full Freddie Mac history on a distributed engine, with scheduling. | Planned |
-| Dashboards — first chart | Cumulative 60+ curve by origination quarter (below). | Done |
-| Dashboards — full set | Four Tableau dashboards with eight charts; representative numerators and denominators match independent database queries, and native dashboard images match the checked CSV exports. | Done |
+| Dashboards | Four Tableau dashboards with eight charts; representative numerators and denominators match independent database queries, and native dashboard images match the checked CSV exports. | Done |
 
 ## Analyses
 
@@ -50,7 +48,7 @@ Each analysis is also split by nine loan attributes such as credit score and loa
 
 ## Engineering highlights
 
-- **Reloads are all-or-nothing.** A file is loaded into a staging table, its row count and content fingerprint are checked, and then it replaces the live partition in one step, so readers never see a half-loaded file.
+- **Reloads are all-or-nothing.** A file is loaded into a staging table, its row count is checked against the file, and then it replaces the live partition in one step, so readers never see a half-loaded file.
 - **Bounded warehouse loading.** Initial detail staging commits by source file and reconciles the complete release before partition exchange. Summaries and analyses commit in a later transaction; a failure there requires investigation and a rerun.
 
 - **Quality gate before loading.** Recorded HARD failures stop loading; invalid loan references or months can be quarantined, and warnings remain visible. A source reload invalidates the previous quality gate.
@@ -62,9 +60,9 @@ Each analysis is also split by nine loan attributes such as credit score and loa
 
 ## Data models
 
-The table DDL in `docs/model/` documents the isolated database: 43 warehouse tables and 21 review tables, including staging and operational tables. The application and test accounts own no tables. Column names, types, nullability, primary and unique keys, checks, and foreign keys match the database. These DDL files document table structures; the installation scripts also deploy views, procedures, triggers, grants, and seed data.
+The installed database has 41 warehouse tables and 18 review tables, including staging and operational tables. The application and test accounts own no tables. Installation scripts also deploy views, procedures, triggers, grants, and seed data.
 
-The six logical and relational diagram images below need a refresh from the current DDL. The warehouse model has 43 tables. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates. Keep staging and operational tables in their separate relational views.
+The table DDL and six logical and relational diagram images in `docs/model/` need to be refreshed in Data Modeler from the installed schema. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates. Staging and operational tables have separate relational views.
 
 Review application (OLTP):
 
@@ -102,7 +100,7 @@ Updated at each milestone. As of November 26, 2026, Milestones 1–6 are Done. T
 
 ## Future work
 
-The official sample workload is small enough for Oracle to perform the complete processing pipeline. Distributed processing remains an option for a substantially larger historical workload, after measuring its resource and throughput requirements. No comparative scale benchmark is claimed. The samples use one release; comparing corrected releases, recomputing changed loans, and calculation-level lineage are deferred until multiple releases are needed.
+Distributed processing remains an option for a substantially larger historical workload, after measuring its resource and throughput requirements. The samples use one release; cross-release durable keys, comparing corrected releases, recomputing changed loans, and calculation-level lineage are deferred until multiple releases are needed.
 
 ## Repository layout
 
@@ -110,7 +108,7 @@ The official sample workload is small enough for Oracle to perform the complete 
 scripts/       Oracle setup, ODS deployment, warehouse loads, external-table loading, accounts, web application, end-to-end test
 python/        Database access, archive checks, run logs, candidate publication, dashboard export
 source/ods/    Two source tables, stages, exchange procedure, load-event ledger, external tables
-source/dim/    Date, loan, durable keys, geography, servicer, status/code, review rule (SCD2) and review user (SCD2) dimensions
+source/dim/    Date, loan, geography, servicer, status/code, review rule (SCD2) and review user (SCD2) dimensions
 source/dwd/    Partitioned monthly fact, release loading, review case facts and CDC procedure
 source/dws/    Per-loan performance and modification summaries
 source/ads/    Three analyses, five segmented outputs, monthly review report
