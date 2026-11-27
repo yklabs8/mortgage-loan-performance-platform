@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Name: 12_run_app.sh
 # Purpose: start the review web application (app/, Spring Boot) at http://localhost:8081 ; Ctrl+C stops it
-#          First builds the jar (recording the commit and whether the working tree is clean), then runs it with java -jar; the startup log and page footer show the version
+#          First builds the jar, then runs it with java -jar
 #          The run log is also written to logs/review-app.log (write-operation log and error IDs are there)
 # Usage: scripts/12_run_app.sh            start the web application
 #        scripts/12_run_app.sh test       run only the web automated tests (mvn test; ordinary fixtures roll back, concurrency fixtures are cleaned by ID)
@@ -40,10 +40,7 @@ case "$mode" in
     # The log is also written to logs/review-app.log at the repository root (logs/ is not in git), rolled by Spring Boot's default size; test mode does not write this file
     LOGGING_FILE_NAME="$(cd .. && pwd)/logs/review-app.log"
     export LOGGING_FILE_NAME
-    commit=$(git rev-parse HEAD)
-    dirty=false
-    [ -z "$(git status --porcelain)" ] || dirty=true  # uncommitted changes are still packaged, but the package is marked dirty
-    "$mvn" -B -q package -DskipTests -Dgit.commit="$commit" -Dgit.dirty="$dirty"
+    "$mvn" -B -q package -DskipTests
     exec "$java" -jar "$(pwd)/target/review-app.jar" ;;  # absolute path, so other scripts can recognise this application's process
   test)
     # Only the test process uses the owner to revoke roles and hold locks in the same transaction; all fixtures roll back, and production never reads this credential.
