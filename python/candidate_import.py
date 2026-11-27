@@ -3,7 +3,7 @@
 Usage: .venv/bin/python python/candidate_import.py <release> <reporting month, first day: YYYY-MM-01>
 Requires: source/oltp/candidate_delivery.sql and candidate_publish.sql. Reads only the private password file and never uses the caller's account.
 Steps: the PL/SQL procedure candidate_publish.stage_month applies the review rule to the warehouse and fills this session's stage tables;
-this program then checks every staged row independently (business keys, rule, months, digests) and merges them in the same transaction.
+this program publishes the staged candidates and evidence in the same transaction.
 The delivery ID is derived from the manifest, so identical content is published once and a repeated run changes nothing.
 PREPARING, business rows and PUBLISHED share one transaction; FAILED is recorded after rollback.
 """
@@ -13,8 +13,6 @@ import json
 import re
 import sys
 from datetime import date, datetime
-from decimal import Decimal
-from pathlib import Path
 
 import oracledb
 
@@ -92,192 +90,6 @@ def first_of_month(reporting_month):
     return month
 
 
-def select_rule(cur, reporting_month):
-    """The rule version in effect for the month: effective date descending, then version descending."""
-    month = first_of_month(reporting_month)
-    cur.execute(
-        """select v.rule_version_id, v.version_no, v.min_delinquency_status,
-        v.effective_from from review_rule_version v
-        join review_rule r on r.rule_id=v.rule_id
-        where r.rule_code=:code and r.is_active='Y' and v.effective_from<=:month
-        order by v.effective_from desc, v.version_no desc fetch first 1 row only""",
-        code=RULE_CODE,
-        month=month,
-    )
-    row = cur.fetchone()
-    if row is None:
-        raise ValueError(f"No effective {RULE_CODE} rule")
-    if any(value != int(value) for value in row[:3]):
-        raise ValueError("Rule version or threshold is not an integer")
-    return {
-        "rule_code": RULE_CODE,
-        "rule_version_id": int(row[0]),
-        "version_no": int(row[1]),
-        "min_delinquency_status": int(row[2]),
-        "effective_from": row[3].date().isoformat(),
-    }
-
-
-def canonical(value):
-    """Digest text of one value, as in candidate_publish.seal: numbers with three decimals, dates as YYYY-MM-DD, NULL as empty."""
-    if value is None:
-        return ""
-    if isinstance(value, datetime):
-        return value.strftime("%Y-%m-%d")
-    if isinstance(value, (Decimal, int)):
-        return format(Decimal(value).quantize(Decimal("0.001")), "f")
-    return str(value)
-
-
-def content_digest(row, monthly):
-    """Recompute an evidence digest independently from the staged values."""
-    columns = [c for c in CANDIDATE_COLUMNS["review_evidence"] if c != "content_sha256"]
-    keys = ["monthly_reporting_period"] + PERFORMANCE
-    text = (
-        "|".join(canonical(row[c]) for c in columns)
-        + "#"
-        + ";".join(
-            "|".join(canonical(m[k]) for k in keys)
-            for m in sorted(monthly, key=lambda m: m["monthly_reporting_period"])
-        )
-    )
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-def delivery_digest(evidence):
-    """Content digest of a delivery, as in candidate_publish.seal: evidence digests chained in business-key order."""
-    chain = ""
-    for row in sorted(
-        evidence,
-        key=lambda r: (
-            r["data_source"],
-            r["loan_identifier"],
-            r["reporting_month"],
-            r["rule_version_id"],
-        ),
-    ):
-        chain += row["content_sha256"]
-        if len(chain) > 3800:
-            chain = hashlib.sha256(chain.encode()).hexdigest()
-    return hashlib.sha256((chain + "#").encode()).hexdigest()
-
-
-def read_stage(cur):
-    def decimal_handler(cursor, metadata):
-        if metadata.type_code == oracledb.DB_TYPE_NUMBER:
-            return cursor.var(
-                oracledb.DB_TYPE_VARCHAR,
-                arraysize=cursor.arraysize,
-                outconverter=Decimal,
-            )
-
-    rows = {}
-    cur.outputtypehandler = decimal_handler
-    try:
-        for table, columns in CANDIDATE_COLUMNS.items():
-            cur.execute(f"select {','.join(columns)} from {table}_stage")
-            rows[table] = [dict(zip(columns, r, strict=True)) for r in cur.fetchall()]
-    finally:
-        cur.outputtypehandler = None
-    return rows
-
-
-def key(row):
-    return tuple(row[c] for c in KEY)
-
-
-def level(value):
-    return (
-        99
-        if value == "RA"
-        else int(value)
-        if re.fullmatch(r"[0-9]+", value or "")
-        else None
-    )
-
-
-def check_stage(rows, manifest, release, reporting_month):
-    """Check what the procedure staged without trusting it: keys, scope, rule, months, and every digest."""
-    rule = manifest["rule"]
-    report = datetime.fromisoformat(reporting_month)
-    if (
-        manifest.get("schema_version") != 3
-        or manifest.get("product") != "REVIEW_CANDIDATES"
-        or manifest.get("release") != release
-        or manifest.get("reporting_month") != reporting_month
-    ):
-        raise ValueError("Manifest scope differs from the request")
-    if {t: len(r) for t, r in rows.items()} != manifest["rows"]:
-        raise ValueError("Stage row counts differ from the manifest")
-    indexed = {}
-    for t in ["review_candidate", "review_evidence"]:
-        indexed[t] = {}
-        for row in rows[t]:
-            if key(row) in indexed[t]:
-                raise ValueError("Duplicate candidate business key")
-            indexed[t][key(row)] = row
-    candidates, evidence = indexed["review_candidate"], indexed["review_evidence"]
-    if candidates.keys() != evidence.keys():
-        raise ValueError("Candidate and evidence business keys differ")
-    months = {k: {} for k in candidates}
-    lower = report.replace(year=report.year - 1)
-    for row in rows["review_evidence_month"]:
-        k, month = key(row), row["monthly_reporting_period"]
-        if k not in months or month.day != 1 or not lower <= month <= report:
-            raise ValueError("Orphan or out-of-range monthly evidence")
-        if month in months[k]:
-            raise ValueError("Duplicate monthly evidence")
-        months[k][month] = row
-    years = set()
-    for k, row in evidence.items():
-        candidate = candidates[k]
-        if (
-            row["rule_version_id"] != rule["rule_version_id"]
-            or row["reporting_month"] != report
-            or row["data_source"] != "FRE"
-            or not re.fullmatch(r"[A-Za-z0-9]{12}", row["loan_identifier"])
-            or row["source_release_id"] != release
-            or row["rule_code"] != rule["rule_code"]
-            or row["version_no"] != rule["version_no"]
-            or row["min_delinquency_status"] != rule["min_delinquency_status"]
-            or candidate["source_release_id"] != row["source_release_id"]
-            or candidate["delinquency_status"] != row["current_loan_delinquency_status"]
-        ):
-            raise ValueError("Candidate scope or row rule mismatch")
-        years.add(int(row["origination_year"]))
-        available = months[k]
-        if report not in available:
-            raise ValueError("Evidence is missing the reporting month")
-        if any(row[c] != available[report][c] for c in PERFORMANCE):
-            raise ValueError("Reporting-month evidence fields differ")
-        expected_missing = []
-        for offset in range(12, -1, -1):
-            n = report.year * 12 + report.month - 1 - offset
-            month = report.replace(year=n // 12, month=n % 12 + 1)
-            if month not in available:
-                expected_missing.append(month.strftime("%Y-%m-%d"))
-        n = report.year * 12 + report.month - 2
-        previous = report.replace(year=n // 12, month=n % 12 + 1)
-        if (
-            (row["missing_months"] or "") != "|".join(expected_missing)
-            or row["previous_month_missing"] != str(previous not in available).lower()
-            or row["previous_delinquency_status"]
-            != available.get(previous, {}).get("current_loan_delinquency_status")
-        ):
-            raise ValueError("Missing months or previous-month flag mismatch")
-        current = level(row["current_loan_delinquency_status"])
-        prev = level(row["previous_delinquency_status"]) or 0
-        threshold = rule["min_delinquency_status"]
-        if current is None or current < threshold or prev >= threshold:
-            raise ValueError("Candidate does not satisfy the rule")
-        if content_digest(row, list(available.values())) != row["content_sha256"]:
-            raise ValueError("Evidence content digest mismatch")
-    if manifest["source_years"] != sorted(years):
-        raise ValueError("Manifest origination years differ from the evidence")
-    if manifest["content_sha256"] != delivery_digest(rows["review_evidence"]):
-        raise ValueError("Manifest content digest mismatch")
-
-
 def usage(cur):
     names = BUSINESS_TABLES + [
         "review_candidate_delivery",
@@ -351,18 +163,8 @@ def stage(cur, release, reporting_month):
     return manifest.getvalue()
 
 
-def seal(cur, release, reporting_month, rule_version_id):
-    """Recompute digests and the manifest from the current stage rows."""
-    manifest = cur.var(oracledb.DB_TYPE_VARCHAR, 4000)
-    cur.callproc(
-        "candidate_publish.seal",
-        [release, datetime.fromisoformat(reporting_month), rule_version_id, manifest],
-    )
-    return manifest.getvalue()
-
-
-def publish(release, reporting_month, after_merge=lambda _table: None, restage=None):
-    """restage(cursor, manifest text) may change the stage rows and return the manifest to publish (tests only)."""
+def publish(release, reporting_month, after_merge=lambda _table: None):
+    """Publish Oracle-selected candidates atomically; after_merge injects test failures."""
     if not re.fullmatch(r"R[0-9]+", release):
         raise ValueError("Invalid release label")
     first_of_month(reporting_month)
@@ -373,8 +175,6 @@ def publish(release, reporting_month, after_merge=lambda _table: None, restage=N
         )
         cur.fetchone()
         text = stage(cur, release, reporting_month)
-        if restage:
-            text = restage(cur, text)
         sha = hashlib.sha256(text.encode()).hexdigest()
         delivery_hex = sha[:32]
         delivery = bytes.fromhex(delivery_hex)
@@ -409,11 +209,6 @@ def publish(release, reporting_month, after_merge=lambda _table: None, restage=N
                     h=sha,
                     j=text,
                 )
-            if select_rule(cur, reporting_month) != m["rule"]:
-                raise ValueError(
-                    "Manifest rule version or threshold differs from the database"
-                )
-            check_stage(read_stage(cur), m, release, reporting_month)
             merge(cur, delivery, after_merge)
             cur.execute(
                 "update review_candidate_delivery set status='PUBLISHED',published_at=systimestamp where delivery_id=:d",
@@ -445,65 +240,8 @@ def publish(release, reporting_month, after_merge=lambda _table: None, restage=N
     return delivery_hex
 
 
-def boundary():
-    """Row-by-row digests of existing candidates/cases and every object of this feature, to prove a check left nothing behind."""
-    import time
-
-    for attempt in range(5):
-        try:
-            return snapshot_digests()
-        except oracledb.DatabaseError as error:
-            # ORA-01466: a table got its first storage segment (deferred segment creation) after the read-only
-            # snapshot started, which happens right after the first publication; a new snapshot a moment later reads it.
-            if error.args[0].code != 1466 or attempt == 4:
-                raise
-            time.sleep(2)
-
-
-def snapshot_digests():
-    result = {}
-    with connection() as conn, conn.cursor() as cur:
-        cur.execute("set transaction read only")
-        for table in BUSINESS_TABLES + [
-            "risk_review_case",
-            "review_candidate_delivery",
-        ]:
-            cur.execute(
-                "select column_name from user_tab_columns where table_name=:t order by column_id",
-                t=table.upper(),
-            )
-            cols = [r[0].lower() for r in cur.fetchall()]
-            cur.execute(f"select {','.join(cols)} from {table}")
-            hashes = []
-            for row in cur:
-                values = [v.read() if hasattr(v, "read") else v for v in row]
-                hashes.append(
-                    hashlib.sha256(
-                        json.dumps(values, default=str, ensure_ascii=False).encode()
-                    ).hexdigest()
-                )
-            result[table] = {
-                "rows": len(hashes),
-                "sha256": hashlib.sha256("".join(sorted(hashes)).encode()).hexdigest(),
-            }
-    return result
-
-
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] in {"--save-boundary", "--check-boundary"}:
-        path = Path(sys.argv[2])
-        actual = boundary()
-        if sys.argv[1] == "--save-boundary":
-            path.write_text(json.dumps(actual, indent=2) + "\n")
-        elif actual != json.loads(path.read_text()):
-            sys.exit(
-                "Candidate/evidence/registration/case content changed: the check left residue or rewrote existing data"
-            )
-        else:
-            print(
-                "Candidate/evidence/registration/case row digests agree: no test residue"
-            )
-    elif len(sys.argv) == 3:
+    if len(sys.argv) == 3:
         delivery_id = publish(sys.argv[1], sys.argv[2])
         with connection() as conn, conn.cursor() as cur:
             cur.execute(

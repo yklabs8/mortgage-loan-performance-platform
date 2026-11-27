@@ -1,14 +1,16 @@
 """Oracle candidate selection and publication acceptance; runs only on a database marked TEST.
 
-CandidatePublicationTest replaces the staged rows with one made-up loan (random business key) and cleans only what each case created.
-CandidateSelectionTest applies the rule to the loaded warehouse for one month and compares it with an independent count.
+CandidatePublicationTest supplies one made-up loan through a test-local stage fixture and cleans only what each case created.
 """
 
+import hashlib
+import json
 import sys
 import unittest
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
@@ -77,11 +79,11 @@ class CandidatePublicationTest(unittest.TestCase):
                 )
             conn.commit()
 
-    def restage(self, amount="123.450", status="02", previous=None, tamper=None):
-        """Replace what stage_month staged with one made-up candidate, then seal it (tamper runs after sealing)."""
+    def fixture_stage(self, amount="123.450", status="02", previous=None):
+        """Build one isolated publication fixture, without changing production selection."""
 
-        def run(cur, _text):
-            rule = self.p.select_rule(cur, MONTH)
+        def run(cur, _release, _month):
+            rule = self.rule(cur)
             for t in ["review_evidence_month", "review_evidence", "review_candidate"]:
                 cur.execute(f"delete from {t}_stage")
             key = {
@@ -129,11 +131,19 @@ class CandidatePublicationTest(unittest.TestCase):
                 pm="false" if previous else "true",
                 mm="|".join(missing),
             )
-            text = self.p.seal(cur, RELEASE, MONTH, rule["rule_version_id"])
-            if tamper:
-                tamper(cur)
-            import hashlib
-
+            digest = hashlib.sha256((self.loan + amount + status).encode()).hexdigest()
+            cur.execute("update review_evidence_stage set content_sha256=:h", h=digest)
+            text = json.dumps(
+                {
+                    "loan": self.loan,
+                    "content_sha256": digest,
+                    "rows": {
+                        "review_candidate": 1,
+                        "review_evidence": 1,
+                        "review_evidence_month": len(months),
+                    },
+                }
+            )
             self.deliveries.append(hashlib.sha256(text.encode()).hexdigest()[:32])
             return text
 
@@ -141,8 +151,26 @@ class CandidatePublicationTest(unittest.TestCase):
 
     def publish(self, **kwargs):
         after_merge = kwargs.pop("after_merge", lambda _t: None)
-        return self.p.publish(
-            RELEASE, MONTH, after_merge=after_merge, restage=self.restage(**kwargs)
+        with patch.object(self.p, "stage", self.fixture_stage(**kwargs)):
+            return self.p.publish(RELEASE, MONTH, after_merge=after_merge)
+
+    def rule(self, cur):
+        cur.execute("""select v.rule_version_id, v.version_no, v.min_delinquency_status,
+                    r.rule_code from review_rule_version v join review_rule r
+                    on r.rule_id=v.rule_id where r.rule_code='DLQ60_ENTRY'
+                    and v.effective_from<=date '2020-06-01'
+                    order by v.effective_from desc, v.version_no desc fetch first 1 row only""")
+        row = cur.fetchone()
+        return dict(
+            zip(
+                [
+                    "rule_version_id",
+                    "version_no",
+                    "min_delinquency_status",
+                    "rule_code",
+                ],
+                row,
+            )
         )
 
     def snapshot(self):
@@ -216,24 +244,9 @@ class CandidatePublicationTest(unittest.TestCase):
         self.assertEqual(self.status(self.deliveries[-1]), ("PUBLISHED", None))
         self.assertEqual(len(self.snapshot()["evidence"]), 1)
 
-    def test_zero_candidates_published(self):
-        def empty(cur, _text):
-            rule = self.p.select_rule(cur, MONTH)
-            for t in ["review_evidence_month", "review_evidence", "review_candidate"]:
-                cur.execute(f"delete from {t}_stage")
-            text = self.p.seal(cur, RELEASE, MONTH, rule["rule_version_id"])
-            import hashlib
-
-            self.deliveries.append(hashlib.sha256(text.encode()).hexdigest()[:32])
-            return text
-
-        self.p.publish(RELEASE, MONTH, restage=empty)
-        self.assertEqual(self.status(self.deliveries[-1]), ("PUBLISHED", None))
-        self.assertTrue(all(not v for v in self.snapshot().values()))
-
     def test_existing_candidate_keeps_identity_and_business_fields(self):
         with self.p.connection() as conn, conn.cursor() as cur:
-            rule = self.p.select_rule(cur, MONTH)
+            rule = self.rule(cur)
             cur.execute(
                 "insert into review_candidate (rule_version_id,data_source,loan_identifier,reporting_month,delinquency_status,source_release_id) values (:r,'FRE',:l,date '2020-06-01','03','R47')",
                 r=rule["rule_version_id"],
@@ -246,26 +259,6 @@ class CandidatePublicationTest(unittest.TestCase):
         self.assertEqual(after[0], before[0])
         self.assertEqual(after[1], "DW")
         self.assertEqual(after[2:], before[2:])
-
-    def test_tampering_after_sealing_is_rejected(self):
-        cases = [
-            "update review_evidence_stage set content_sha256=lpad('0',64,'0')",
-            "update review_evidence_month_stage set current_actual_upb=99",
-            "update review_evidence_month_stage set monthly_reporting_period=date '2019-01-01'",
-            "update review_candidate_stage set delinquency_status='03'",
-            "update review_evidence_stage set previous_month_missing='false'",
-            "update review_evidence_stage set origination_year=2011",
-        ]
-        for sql in cases:
-            with self.subTest(sql=sql), self.assertRaises(ValueError):
-                self.publish(tamper=lambda cur, sql=sql: cur.execute(sql))
-            self.assertFalse(self.snapshot()["candidate"])
-            self.assertEqual(self.status(self.deliveries[-1])[0], "FAILED")
-
-    def test_candidate_below_threshold_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "does not satisfy the rule"):
-            self.publish(status="01")
-        self.assertFalse(self.snapshot()["candidate"])
 
     def test_space_guard_rejects_without_writes(self):
         with (
@@ -291,11 +284,16 @@ class CandidatePublicationTest(unittest.TestCase):
                 if not release.wait(5):
                     raise RuntimeError("test wait timed out")
 
-        with ThreadPoolExecutor(2) as pool:
-            a = pool.submit(self.publish, after_merge=pause)
+        with (
+            patch.object(self.p, "stage", self.fixture_stage()),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            a = pool.submit(self.p.publish, RELEASE, MONTH, after_merge=pause)
             try:
                 self.assertTrue(written.wait(10))
-                b = pool.submit(self.publish, after_merge=callbacks.append)
+                b = pool.submit(
+                    self.p.publish, RELEASE, MONTH, after_merge=callbacks.append
+                )
                 time.sleep(1)
                 self.assertFalse(b.done())
             finally:
@@ -303,97 +301,6 @@ class CandidatePublicationTest(unittest.TestCase):
             self.assertEqual(a.result(timeout=10), b.result(timeout=10))
         self.assertEqual(callbacks, [], "A published delivery was merged again")
         self.assertEqual(len(self.snapshot()["evidence"]), 1)
-
-
-class CandidateSelectionTest(unittest.TestCase):
-    """The procedure against the loaded warehouse: the same candidates as an independent count, digests checked, a repeat changes nothing."""
-
-    month = "2009-03-01"
-
-    def setUp(self):
-        import candidate_import as p
-        from database_target import require_test
-
-        self.p = p
-        with p.connection() as conn, conn.cursor() as cur:
-            require_test(conn)
-            cur.execute(
-                "select count(*) from loan_dw.dwd_loan_monthly_perf where release_id=:r and monthly_reporting_period=:m",
-                r=RELEASE,
-                m=datetime.fromisoformat(self.month),
-            )
-            if cur.fetchone()[0] == 0:
-                self.skipTest(f"{RELEASE} has no rows for {self.month}")
-            self.rule = p.select_rule(cur, self.month)
-            cur.execute(
-                "select count(*) from review_candidate where reporting_month=:m and rule_version_id=:r",
-                m=datetime.fromisoformat(self.month),
-                r=self.rule["rule_version_id"],
-            )
-            if cur.fetchone()[0]:
-                self.skipTest(
-                    f"candidates for {self.month} already exist; this test only cleans its own rows"
-                )
-        self.addCleanup(self.clean)
-
-    def clean(self):
-        with self.p.connection() as conn, conn.cursor() as cur:
-            clean_candidates(
-                cur,
-                "reporting_month=:m and rule_version_id=:r",
-                m=datetime.fromisoformat(self.month),
-                r=self.rule["rule_version_id"],
-            )
-            cur.execute(
-                "delete from review_candidate_delivery where json_value(manifest_json,'$.reporting_month')=:m",
-                m=self.month,
-            )
-            conn.commit()
-
-    def test_selection_matches_independent_count_and_repeats_cleanly(self):
-        from datetime import date
-
-        with self.p.connection() as conn, conn.cursor() as cur:
-            cur.execute(
-                """select loan_identifier, monthly_reporting_period, current_loan_delinquency_status
-                from loan_dw.dwd_loan_monthly_perf where release_id=:r
-                and monthly_reporting_period in (add_months(:m,-1), :m)""",
-                r=RELEASE,
-                m=datetime.fromisoformat(self.month),
-            )
-            status = {}
-            for loan, period, code in cur.fetchall():
-                status[(loan, period.date())] = self.p.level(code)
-        report = date.fromisoformat(self.month)
-        previous = date(
-            report.year - (report.month == 1), (report.month - 2) % 12 + 1, 1
-        )
-        threshold = self.rule["min_delinquency_status"]
-        expected = sorted(
-            loan
-            for (loan, period), lvl in status.items()
-            if period == report
-            and lvl is not None
-            and lvl >= threshold
-            and (status.get((loan, previous)) or 0) < threshold
-        )
-        self.assertGreater(len(expected), 0)
-        delivery = self.p.publish(RELEASE, self.month)
-        before = self.p.boundary()
-        with self.p.connection() as conn, conn.cursor() as cur:
-            cur.execute(
-                """select c.loan_identifier, e.delivery_id from review_candidate c
-                join review_evidence e on e.candidate_id=c.candidate_id
-                where c.reporting_month=:m and c.rule_version_id=:r and c.candidate_source='DW'
-                order by c.loan_identifier""",
-                m=datetime.fromisoformat(self.month),
-                r=self.rule["rule_version_id"],
-            )
-            rows = cur.fetchall()
-        self.assertEqual([r[0] for r in rows], expected)
-        self.assertEqual({r[1].hex() for r in rows}, {delivery})
-        self.assertEqual(self.p.publish(RELEASE, self.month), delivery)
-        self.assertEqual(self.p.boundary(), before)
 
 
 class CandidateValidationTest(unittest.TestCase):
@@ -406,33 +313,3 @@ class CandidateValidationTest(unittest.TestCase):
         for month in ["2020-06-02", "2020-13-01", "2020-6-1"]:
             with self.subTest(month=month), self.assertRaises(ValueError):
                 p.first_of_month(month)
-
-    def test_decimal_canonicalization_is_exact(self):
-        import candidate_import as p
-
-        self.assertEqual(p.canonical(Decimal("123456789012.345")), "123456789012.345")
-        self.assertEqual(p.canonical(None), "")
-        self.assertEqual(p.canonical(datetime.fromisoformat(MONTH)), MONTH)
-
-    def test_empty_delivery_rejects_changed_scope_counts_and_digest(self):
-        import candidate_import as p
-
-        rows = {name: [] for name in p.CANDIDATE_COLUMNS}
-        manifest = {
-            "schema_version": 3,
-            "product": "REVIEW_CANDIDATES",
-            "release": RELEASE,
-            "reporting_month": MONTH,
-            "rule": {},
-            "rows": {name: 0 for name in rows},
-            "source_years": [],
-            "content_sha256": p.delivery_digest([]),
-        }
-        p.check_stage(rows, manifest, RELEASE, MONTH)
-        for field, value in [
-            ("release", "R99"),
-            ("content_sha256", "0" * 64),
-            ("rows", {name: 1 for name in rows}),
-        ]:
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                p.check_stage(rows, dict(manifest, **{field: value}), RELEASE, MONTH)

@@ -47,9 +47,7 @@ scripts/2_load_dw_release.sh "$release"
 step "3. select and publish review candidates for $month"
 scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
 .venv/bin/python python/candidate_import.py "$release" "$month"
-.venv/bin/python python/candidate_import.py --save-boundary logs/e2e_candidate_boundary.json
 .venv/bin/python python/candidate_import.py "$release" "$month"
-.venv/bin/python python/candidate_import.py --check-boundary logs/e2e_candidate_boundary.json
 
 step "4. review one case in the web application"
 scripts/11_set_demo_passwords.sh

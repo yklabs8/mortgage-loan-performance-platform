@@ -2,9 +2,8 @@
 -- Name: candidate_publish.sql
 -- Purpose: package candidate_publish: apply the review rule to one release and reporting month of the warehouse,
 --          and fill the three candidate stage tables with candidates, their evidence, and up to 13 months of history.
---             copy their origination fields from dim_loan and their monthly history from dwd_loan_monthly_perf, then call seal
---          2. seal: compute each evidence row's content digest and return the delivery manifest (scope, rule, row counts, content digest)
---          python/candidate_import.py calls stage_month, checks the staged rows independently, and merges them into the review tables
+--          Copy origination fields and monthly history, compute evidence digests, and return the delivery manifest.
+--          python/candidate_import.py calls stage_month and merges the selected rows into the review tables
 --          in one transaction; identical content gives an identical manifest, so a repeated run changes nothing.
 -- Requires: candidate_delivery.sql (stage tables); grant_dw_to_oltp.sql (select on dwd_loan_monthly_perf and dim_loan)
 -- Called by: python/candidate_import.py, as loan_oltp
@@ -21,13 +20,6 @@ create or replace package candidate_publish is
       , out_manifest out varchar2
    );
 
-   -- Recompute digests and the manifest from the current stage rows (stage_month calls it last)
-   procedure seal(
-      in_release_id in varchar2
-      , in_reporting_month in date
-      , in_rule_version_id in number
-      , out_manifest out varchar2
-   );
 end candidate_publish;
 /
 
@@ -44,6 +36,15 @@ create or replace package body candidate_publish is
       l_version_no review_rule_version.version_no%type;
       l_min_status review_rule_version.min_delinquency_status%type;
       l_month_rows pls_integer;
+      c_num constant varchar2(30) := 'FM999999999999990.000';
+      l_candidates pls_integer;
+      l_evidence pls_integer;
+      l_months pls_integer;
+      l_years varchar2(400);
+      l_chain varchar2(4000) := '';
+      l_digest varchar2(64);
+      l_rule review_rule.rule_code%type;
+      l_effective review_rule_version.effective_from%type;
    begin
       if in_reporting_month is null
       or in_reporting_month != trunc(in_reporting_month, 'MM') then
@@ -266,27 +267,6 @@ create or replace package body candidate_publish is
             c.data_source = ms.data_source
             and c.loan_identifier = ms.loan_identifier;
 
-      seal(in_release_id, in_reporting_month, l_rule_version_id, out_manifest);
-   end stage_month;
-
-   procedure seal(
-      in_release_id in varchar2
-      , in_reporting_month in date
-      , in_rule_version_id in number
-      , out_manifest out varchar2
-   ) is
-      c_num constant varchar2(30) := 'FM999999999999990.000';
-      l_candidates pls_integer;
-      l_evidence pls_integer;
-      l_months pls_integer;
-      l_years varchar2(400);
-      l_chain varchar2(4000) := '';
-      l_digest varchar2(64);
-      l_rule review_rule.rule_code%type;
-      l_version_no review_rule_version.version_no%type;
-      l_min_status review_rule_version.min_delinquency_status%type;
-      l_effective review_rule_version.effective_from%type;
-   begin
       update review_evidence_stage e
       set
          content_sha256 = (
@@ -376,7 +356,7 @@ create or replace package body candidate_publish is
       from review_rule_version v
       inner join review_rule r
          on v.rule_id = r.rule_id
-      where v.rule_version_id = in_rule_version_id;  -- noqa: RF02
+      where v.rule_version_id = l_rule_version_id;  -- noqa: RF02
 
       select
          json_object(
@@ -387,7 +367,7 @@ create or replace package body candidate_publish is
             , 'source_years' value '[' || l_years || ']' format json
             , 'rule' value json_object(
                'rule_code' value l_rule
-               , 'rule_version_id' value in_rule_version_id
+               , 'rule_version_id' value l_rule_version_id
                , 'version_no' value l_version_no
                , 'min_delinquency_status' value l_min_status
                , 'effective_from' value to_char(l_effective, 'YYYY-MM-DD')
@@ -402,7 +382,7 @@ create or replace package body candidate_publish is
          )
       into out_manifest
       from dual;
-   end seal;
+   end stage_month;
 
 end candidate_publish;
 /
