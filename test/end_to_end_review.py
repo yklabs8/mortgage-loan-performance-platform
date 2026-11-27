@@ -89,7 +89,7 @@ def main(base, month):
     _, location = analyst.post(
         f"/candidates/{candidate_id}", f"/candidates/{candidate_id}/open"
     )
-    case = re.fullmatch(r".*/cases/(\d+)", location)
+    case = re.match(r".*/cases/(\d+)\Z", location)
     if not case:
         raise RuntimeError(
             f"Opening the case did not lead to the case page: {location}"

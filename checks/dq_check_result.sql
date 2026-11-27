@@ -25,35 +25,6 @@ create table dq_check_result (
    , constraint dcr_dr_fk foreign key (run_id) references dq_run (run_id)
 );
 
-create or replace view dq_check_latest as
-with ranked as (
-   select
-      release_id
-      , dw_layer
-      , rule_id
-      , severity
-      , rule_desc
-      , bad_count
-      , checked_at
-      , run_id
-      , row_number() over (
-         partition by release_id, dw_layer, rule_id order by run_id desc
-      ) as rn
-   from dq_check_result
-)
-
-select
-   release_id
-   , dw_layer
-   , rule_id
-   , severity
-   , rule_desc
-   , bad_count
-   , checked_at
-   , run_id
-from ranked
-where rn = 1;
-
 -- noqa: disable=LT05
 comment on table dq_run is 'Data-quality run ledger: one row per execution of dq_ods.sql or dq_dw.sql';
 comment on column dq_run.run_id is 'Run ID; increasing values identify newer runs';
@@ -69,5 +40,4 @@ comment on column dq_check_result.severity is 'HARD = fail the run; WARN = recor
 comment on column dq_check_result.rule_desc is 'Rule description';
 comment on column dq_check_result.bad_count is 'Invalid row or loan count; zero passes. Reconciliation failures record 1.';
 comment on column dq_check_result.checked_at is 'Check time';
-comment on table dq_check_latest is 'Latest run result per release, layer, and rule';
 -- noqa: enable=LT05

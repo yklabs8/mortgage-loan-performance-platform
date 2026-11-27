@@ -165,7 +165,7 @@ def stage(cur, release, reporting_month):
 
 def publish(release, reporting_month, after_merge=lambda _table: None):
     """Publish Oracle-selected candidates atomically; after_merge injects test failures."""
-    if not re.fullmatch(r"R[0-9]+", release):
+    if not re.match(r"R[0-9]+\Z", release):
         raise ValueError("Invalid release label")
     first_of_month(reporting_month)
     with connection() as conn, conn.cursor() as cur:

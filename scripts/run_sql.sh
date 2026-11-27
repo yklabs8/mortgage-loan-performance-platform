@@ -5,8 +5,7 @@
 #        for example scripts/run_sql.sh source/ods/ods_orig.sql
 #        each "name=value" becomes a sqlplus substitution variable, referenced as &name in the SQL file
 # Requires: database started (0_start_db.sh)
-# Administration: LOAN_DW_ADMIN=1 ORACLE_USER=sys uses the container's OS authentication; the PDB by default, LOAN_DW_ADMIN_ROOT=1 for whole-database start/stop.
-# Password source: ordinary accounts only from the private file outside this repository; the admin entry never reads or stores a SYS password.
+# Passwords are read only from the private file outside this repository.
 # Called by: run manually, or by other scripts
 # Note: the password is passed to the database through stdin; it is never shown, written to a file, or put on the command line
 set -euo pipefail  # stop immediately if any step fails
@@ -21,13 +20,7 @@ for kv in "$@"; do  # check each argument's format so nothing else slips into th
 done
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 container=$("$script_dir/../.venv/bin/python" "$script_dir/../python/database_target.py" container)
-target=$("$script_dir/../.venv/bin/python" "$script_dir/../python/database_target.py" target)
-admin="${LOAN_DW_ADMIN:-0}"
-if [ "$admin" = 1 ]; then
-  [ "$db_user" = sys ] || { echo "The admin entry only allows sys" >&2; exit 1; }
-else
-  pw=$("$script_dir/../.venv/bin/python" "$script_dir/../python/password_store.py" "$db_user")
-fi
+pw=$("$script_dir/../.venv/bin/python" "$script_dir/../python/password_store.py" "$db_user")
 repo_dir="$script_dir/.."
 code_commit=""
 if [ -z "$(git -C "$repo_dir" status --porcelain --untracked-files=normal)" ]; then
@@ -37,13 +30,7 @@ metric_sha=$(shasum -a 256 "$repo_dir/docs/metric_definitions.md" | cut -d ' ' -
 
 {  # the lines below are concatenated and passed to sqlplus together
   echo "whenever sqlerror exit sql.sqlcode"  # exit at the first SQL error and return its code
-  if [ "$admin" = 1 ]; then
-    echo "connect / as sysdba"
-    echo "set feedback off"
-    if [ "${LOAN_DW_ADMIN_ROOT:-0}" != 1 ]; then echo "alter session set container = FREEPDB1;"; fi
-  else
-    echo "connect $db_user/\"$pw\"@//localhost:1521/FREEPDB1"  # log in (this line is not displayed)
-  fi
+  echo "connect $db_user/\"$pw\"@//localhost:1521/FREEPDB1"  # supplied only through stdin
   if [[ "$sql_file" == test/* || "$sql_file" == */test/* || "${LOAN_DW_REQUIRE_TEST:-0}" == "1" ]]; then
     echo "declare l_environment varchar2(10); begin select environment_name into l_environment from loan_dw.database_environment; if l_environment != 'TEST' then raise_application_error(-20990, 'Write tests require TEST database'); end if; end;"
     echo "/"

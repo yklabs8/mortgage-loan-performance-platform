@@ -135,7 +135,7 @@ scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015 > logs/e2e.log 2>&1
 tail -n 30 logs/e2e.log
 ```
 
-The run ends with “End-to-end test passed”. It takes about 20 minutes on a laptop. After acceptance, the four-year warehouse account occupies about 5,519 MiB of segments and the review account 4.75 MiB. Segment allocation and allocated database files are different measurements.
+The run ends with “End-to-end test passed”. It takes about 20 minutes on a laptop. After acceptance, the four-year warehouse account occupies 5,487.88 MiB of segments and the review account 4.19 MiB. Segment allocation and allocated database files are different measurements.
 
 Before loading a fresh end-to-end database, bound its undo growth. In `FREEPDB1`, keep `UNDO_RETENTION` at its default and set every undo data file to `AUTOEXTEND ON NEXT 64M MAXSIZE 2G`. Record `DBA_DATA_FILES` and `DBA_SEGMENTS` before and after the run. Allocated data-file size and occupied segment space are different measurements; neither alone defines the edition's internal capacity calculation. If a transaction exhausts undo, investigate its transaction size and divide independent work into bounded batches while preserving validation and publication guarantees; do not raise this undo limit.
 

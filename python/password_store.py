@@ -41,8 +41,8 @@ def read_entries(path):
 
 
 def entry_key(user, target):
-    """Database accounts are kept per database (test-database entries carry a test: prefix); llm_ entries are model keys and are not per database."""
-    if target == "DEMO" or user.lower().startswith("llm_"):
+    """Database accounts are kept per database; test and end-to-end entries carry target prefixes."""
+    if target == "DEMO":
         return user.lower()
     return f"{target.lower()}:{user.lower()}"
 
@@ -66,7 +66,7 @@ def password_from_file(user, target=None):
 
 def save_password(user, password, target=None):
     """Atomically save to the private file without printing the password."""
-    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", user):
+    if not re.match(r"[A-Za-z][A-Za-z0-9_]*\Z", user):
         raise ValueError("Invalid database user name")
     if not password or any(ch in password for ch in "\r\n\x00"):
         raise ValueError("Invalid password")
@@ -127,7 +127,7 @@ if __name__ == "__main__":
         raise SystemExit("Usage: password_store.py USER | set USER")
     try:
         if sys.argv[1] == "set":
-            first = getpass.getpass(f"Password or API key for {sys.argv[2]}: ")
+            first = getpass.getpass(f"Password for {sys.argv[2]}: ")
             second = getpass.getpass("Enter it again: ")
             if first != second:
                 raise ValueError("Passwords do not match")
