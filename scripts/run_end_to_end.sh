@@ -6,7 +6,6 @@
 #          3. select review candidates with the PL/SQL procedure and publish them; a repeated run must change nothing
 #          4. start the web application and walk one case through open, assign, note, escalate, close over HTTP
 #          5. capture the review changes into the warehouse, reconcile them with OLTP, and recompute the monthly review report
-#          6. print the space each layer uses
 # Usage: LOAN_DW_TARGET=E2E scripts/run_end_to_end.sh <release> <reporting month YYYY-MM-01> <year>...
 #        for example: LOAN_DW_TARGET=E2E scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015
 # Requires: a new Oracle container for the target (see docs/setup.md, "End-to-end test"); passwords for loan_dw, loan_oltp, loan_app,
@@ -67,7 +66,4 @@ scripts/run_sql.sh source/dwd/run_cdc_review.sql
 scripts/run_sql.sh checks/dq_review_cdc.sql
 scripts/run_sql.sh checks/e2e_review_report.sql
 
-step "6. space by layer"
-scripts/run_sql.sh checks/space_by_layer.sql
-ORACLE_USER=loan_oltp scripts/run_sql.sh checks/space_by_layer.sql
 step "End-to-end test passed"

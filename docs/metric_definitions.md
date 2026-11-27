@@ -56,7 +56,7 @@ With an observable denominator, the tail of a yearly curve can change compositio
 
 After month 184, a yearly view retained only loans from the first two quarters; its rate jumped from 4.3% to 5.2% and later fell. That jump reflects a changing group, not necessarily more delinquency. Grouping by origination quarter makes the group more consistent. For display, keep only months where the denominator remains at least 95% of the quarter's original loans; the ADS table retains every month. This display threshold is an internal analysis definition.
 
-Aggregating the quarterly numerators and denominators by year gives the same annual figures as the earlier annual grouping; for example, month 12 of the 2010 vintage is still 177 / 50,000. In the warehouse sample, each origination quarter contains 12,500 loans.
+Annual figures sum the quarterly numerators and denominators; for example, month 12 of the 2010 vintage is 177 / 50,000. In the warehouse sample, each origination quarter contains 12,500 loans.
 
 ## 5. Delinquency transitions (roll rates)
 
