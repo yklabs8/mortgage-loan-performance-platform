@@ -55,7 +55,8 @@ metric_sha=$(shasum -a 256 "$repo_dir/docs/metric_definitions.md" | cut -d ' ' -
   echo "set pagesize 200 linesize 200 tab off"  # output layout: 200 lines per page, 200 characters per line
   echo "set serveroutput on"  # show what procedures and tests print with dbms_output
   for kv in "$@"; do echo "define ${kv%%=*} = ${kv#*=}"; done  # define substitution variables
-  cat "$sql_file"  # the SQL file itself
+  # SQL*Plus misparses trailing lint annotations on COMMENT statements.
+  sed -E 's/[[:space:]]+-- noqa:.*$//' "$sql_file"
   echo "exit"  # exit when done
 } | docker exec -i -e NLS_LANG=AMERICAN_AMERICA.AL32UTF8 "$container" sqlplus -s /nolog  # run sqlplus inside the container
 # NLS_LANG must be UTF-8: without it, non-ASCII text written to the database silently becomes the replacement character \FFFD, with no error (tested 2026-09-25)

@@ -21,7 +21,7 @@ review candidates (PL/SQL) ──► review application         Tableau dashboar
         └── review report ◄── CDC ◄──┘
 ```
 
-Every layer is built in Oracle: external tables read the source files into ODS, and PL/SQL procedures load the dimensions, the monthly fact table, the per-loan summaries, and the analysis tables. A PL/SQL procedure applies the review rule to the monthly facts and stages the loans that newly reached 60+ days delinquent, with their evidence; the importer checks the staged rows and publishes them to the review (OLTP) database in one transaction. Analysts and managers work the cases in the review application. Change data capture copies the case changes back into the warehouse, which builds the monthly review report. The Tableau dashboards read the analysis tables. Pipeline runs are recorded in the run log.
+Every layer is built in Oracle: external tables read the source files into ODS, and PL/SQL procedures load the dimensions, the monthly fact table, the per-loan summaries, and the analysis tables. A PL/SQL procedure applies the review rule to the monthly facts and stages the loans that newly reached 60+ days delinquent, with their evidence; the importer publishes the selected candidates and evidence idempotently to the review (OLTP) database in one transaction. Analysts and managers work the cases in the review application. Change data capture copies the case changes back into the warehouse, which builds the monthly review report. The Tableau dashboards read the analysis tables. The run log records each pipeline name, arguments, status, and start/end timestamps.
 
 ## Components
 
@@ -33,7 +33,7 @@ Every layer is built in Oracle: external tables read the source files into ODS, 
 | Data quality | Rule results and offending rows are recorded; HARD failures stop the load, invalid loan references and months can be quarantined, warnings are kept. | Done |
 | Data models | Database design and checked table DDL; logical and relational diagram images need a refresh from the trimmed schema. | Done |
 | Review application | Spring Boot pages for analysts and managers: candidate list with evidence, open, assign, note, close, escalate, reopen, monthly report, password change. Roles are checked against the database on every action; a decision made from an outdated page is refused. | Done |
-| Review candidates | A PL/SQL procedure applies the review rule to the monthly facts and stages each new 60+ loan with its origination fields and 13 months of history; the importer rechecks every staged row and its digest, then merges them into the review database in one transaction. Identical content is published once, and each case reads the single evidence record of its candidate. | Done |
+| Review candidates | A PL/SQL procedure applies the review rule to the monthly facts and stages each new 60+ loan with its origination fields and 13 months of history; the importer locks publication and merges the selected candidates and evidence idempotently in one transaction. Identical content is published once, and each case reads the single evidence record of its candidate. | Done |
 | Change data capture | Timestamp-based extraction of review changes from OLTP into case fact tables with an overlap window for late commits, a user dimension kept as SCD2, and a monthly review report reconciled against OLTP. | Done |
 | End-to-end test | One script deploys an empty database, loads the four sample years, builds every layer, publishes candidates, walks one case through the web application over HTTP, captures the changes, and checks the monthly review report. | Done |
 | Distributed processing for the full history | Extension beyond this version: processing the full Freddie Mac history on a distributed engine, with scheduling. | Planned |
@@ -62,9 +62,9 @@ Each analysis is also split by nine loan attributes such as credit score and loa
 
 ## Data models
 
-The table DDL in `docs/model/` was reconciled with the isolated database on November 26, 2026: 44 warehouse tables and 21 review tables, including staging and operational tables. The application and test accounts own no tables. Column names, types, nullability, primary and unique keys, checks, and foreign keys match the database. These DDL files document table structures; the installation scripts also deploy views, procedures, triggers, grants, and seed data.
+The table DDL in `docs/model/` documents the isolated database: 43 warehouse tables and 21 review tables, including staging and operational tables. The application and test accounts own no tables. Column names, types, nullability, primary and unique keys, checks, and foreign keys match the database. These DDL files document table structures; the installation scripts also deploy views, procedures, triggers, grants, and seed data.
 
-The six logical and relational diagram images below need a refresh from the current DDL. The warehouse model has 44 tables. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates. Keep staging and operational tables in their separate relational views.
+The six logical and relational diagram images below need a refresh from the current DDL. The warehouse model has 43 tables. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates. Keep staging and operational tables in their separate relational views.
 
 Review application (OLTP):
 

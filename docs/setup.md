@@ -93,9 +93,11 @@ Run these commands from the repository root in a bash shell. You need Docker and
    ```
 
 
+   The run log stores the pipeline name, arguments, status, and start/end timestamps for the whole run.
+
    The warehouse loader validates and exchanges the release fact partition before recomputing summaries. If summary processing fails after exchange, the detail is already new: investigate and rerun.
 
-9. Select review candidates and publish them to the review database. The PL/SQL procedure `candidate_publish.stage_month` applies the review rule in effect for the reporting month to the release: a loan becomes a candidate when it is 60+ days delinquent this month and was not last month. It stages each candidate with its origination fields and up to 13 months of history, and a SHA-256 digest of that evidence. The importer then rechecks every staged row on its own (business keys, rule, months, digests) and merges the candidates and evidence in one transaction. The delivery ID is derived from the staged content, so running the same month again changes nothing. Choose a reporting month represented in the fact table.
+9. Select review candidates and publish them to the review database. The PL/SQL procedure `candidate_publish.stage_month` applies the review rule in effect for the reporting month to the release: a loan becomes a candidate when it is 60+ days delinquent this month and was not last month. It stages each candidate with its origination fields and up to 13 months of history, and a SHA-256 digest of that evidence. The importer locks publication and merges the selected candidates and evidence in one transaction. The delivery ID is derived from the staged content, so running the same month again changes nothing. Choose a reporting month represented in the fact table.
 
     ```bash
     MONTH=2009-06-01
@@ -122,7 +124,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
 ## End-to-end test
 
-`scripts/run_end_to_end.sh` runs steps 1–11 on an empty database in one go and stops at the first failure: it deploys every object, loads the sample years, builds every layer, publishes candidates for one month and proves a second run changes nothing, starts the web application and walks one case through open, assign, note, escalate, and close over HTTP as the two demo users, captures the review changes into the warehouse, reconciles them with OLTP, checks the monthly review report, and prints the space each layer uses. It commits data, so it runs only against the `E2E` database target: a separate container on port 1524 with its own data volume.
+`scripts/run_end_to_end.sh` runs steps 1–10 on an empty database in one go and stops at the first failure: it deploys every object, loads the sample years, builds every layer, publishes candidates for one month and proves a second run changes nothing, starts the web application and walks one case through open, assign, note, escalate, and close over HTTP as the two demo users, captures the review changes into the warehouse, reconciles them with OLTP, checks the monthly review report, and prints the space each layer uses. It commits data, so it runs only against the `E2E` database target: a separate container on port 1524 with its own data volume.
 
 ```bash
 docker volume create oracle-e2e-data

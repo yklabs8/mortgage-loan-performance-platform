@@ -13,7 +13,7 @@ This workflow is a simplified demonstration designed for this platform; it is no
 
 Salesforce also documents [CaseHistory](https://developer.salesforce.com/docs/atlas.en-us.264.0.object_reference.meta/object_reference/sforce_api_objects_casehistory2.htm). These references inform the case-management pattern; they are not a specification for this application's behavior. Specific regulatory and servicer rules would need to be checked against their original texts before being added.
 
-The candidate rule in the design compares successive monthly delinquency statuses and selects loans that newly reach 60 or more days delinquent. The monthly file provides the status field; the threshold is an internal business rule, not an official rule. Candidate selection is implemented in `candidate_publish.stage_month` (`source/oltp/candidate_publish.sql`), followed by the transactional `python/candidate_import.py` importer.
+The candidate rule in the design compares successive monthly delinquency statuses and selects loans that newly reach 60 or more days delinquent. The monthly file provides the status field; the threshold is an internal business rule, not an official rule. Candidate selection is implemented in `candidate_publish.stage_month` (`source/oltp/candidate_publish.sql`), followed by `python/candidate_import.py`, which locks publication and publishes candidates and evidence idempotently in one transaction.
 
 ## 2. Business process
 

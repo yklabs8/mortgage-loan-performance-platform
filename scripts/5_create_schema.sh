@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Name: 5_create_schema.sh
 # Purpose: create the review accounts and every warehouse, review (OLTP), change-capture object on a fresh database, in dependency order:
-#          1. Create loan_oltp and loan_test (scripts 14 and 15) and the login-only web account loan_app
+#          1. Create loan_oltp and loan_test (scripts 6 and 7) and the login-only web account loan_app
 #          2. Deploy the objects below, each as its owner
 #          3. Mark the database as a TEST environment (write tests refuse to run anywhere else) and grant the cross-account reads
 #          4. Grow the USERS tablespace file to 8 GB if smaller (four sample vintages and the 500 MiB the candidate step keeps free), then grant and verify the web account (scripts/8_create_app_user.sh, which ends with the least-privilege test)
