@@ -43,4 +43,23 @@ create index dq_quarantine_release_ix on dq_quarantine (
 -- noqa: disable=LT05
 comment on table dq_issue is 'Per-row ODS issues for each run; a row violating two rules has two issue records';
 comment on table dq_quarantine is 'Quarantined ODS row keys, rules, and reasons. Original source rows remain in ODS.';
+comment on column dq_issue.release_id is 'Freddie release identifier, for example R47';
+comment on column dq_issue.rule_id is 'Quality rule code identifying the violated check';
+comment on column dq_issue.source_table is 'ODS table containing the affected data; ODS_ORIG or ODS_PERF, or ODS for a release-wide issue';
+comment on column dq_issue.source_file is 'Source file name recorded during ODS loading';
+comment on column dq_issue.loan_identifier is 'Source loan identifier identifying the affected loan';
+comment on column dq_issue.raw_period is 'Unparsed source reporting month in YYYYMM form; null when the issue has no reporting month';
+comment on column dq_issue.reason is 'Human-readable explanation of the quality rule violation';
+comment on column dq_issue.issue_id is 'Generated primary key of the quality issue';
+comment on column dq_issue.run_id is 'Quality run ID referencing dq_run';
+comment on column dq_issue.disposition is 'REJECT blocks the quality gate; QUARANTINE excludes the affected row from warehouse processing; WARN records a nonblocking issue';
+comment on column dq_quarantine.release_id is 'Freddie release identifier, for example R47';
+comment on column dq_quarantine.rule_id is 'Quality rule code identifying the violated check';
+comment on column dq_quarantine.source_table is 'ODS table containing the quarantined row, ODS_PERF';
+comment on column dq_quarantine.source_file is 'Source file name recorded during ODS loading';
+comment on column dq_quarantine.loan_identifier is 'Source loan identifier identifying the affected loan';
+comment on column dq_quarantine.raw_period is 'Unparsed source reporting month in YYYYMM form identifying the quarantined performance row';
+comment on column dq_quarantine.reason is 'Human-readable explanation of the quality rule violation';
+comment on column dq_quarantine.quarantine_id is 'Generated primary key of the quarantine record';
+comment on column dq_quarantine.issue_id is 'Quality issue ID referencing dq_issue for the violated rule';
 -- noqa: enable=LT05

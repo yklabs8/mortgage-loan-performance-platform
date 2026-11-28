@@ -1,11 +1,11 @@
-package com.loandw.review.repository;
+package com.loandw.review;
 
 import java.sql.SQLException;
 
 import org.springframework.dao.DataAccessException;
 
 /**
- * A business rule rejected an operation; the message is shown to the user. Two sources:
+ * Shared by services and repositories when a business rule rejects an operation; the message is shown to the user. Two sources:
  * <ul>
  *   <li>Service-layer role, status, and stale-page checks, plus database lock conflicts: a message code (a key in messages.properties) with arguments,
  *       translated for display (see web/UiMessages)</li>
@@ -14,7 +14,7 @@ import org.springframework.dao.DataAccessException;
  * </ul>
  * getMessage() is the message code (or the database's own text), so tests assert on codes independent of the interface language.
  */
-public class ReviewApiException extends RuntimeException {
+public class BusinessRuleException extends RuntimeException {
 
     /**
      * ORA-01403 (no data found): a database query found no matching record; an empty result when Java locks a case uses the same message.
@@ -31,14 +31,14 @@ public class ReviewApiException extends RuntimeException {
     private final int dbErrorCode;
 
     /** A business rejection with a message code. */
-    public ReviewApiException(String code, Object... args) {
+    public BusinessRuleException(String code, Object... args) {
         super(code);
         this.code = code;
         this.args = args;
         this.dbErrorCode = 0;
     }
 
-    private ReviewApiException(int dbErrorCode, String dbText, Throwable cause) {
+    private BusinessRuleException(int dbErrorCode, String dbText, Throwable cause) {
         super(dbText, cause);
         this.code = null;
         this.args = new Object[0];
@@ -46,8 +46,8 @@ public class ReviewApiException extends RuntimeException {
     }
 
     /** A business rejection with a known reason (for example a unique-constraint conflict meaning "a case is already open"). */
-    public static ReviewApiException withCause(Throwable cause, String code, Object... args) {
-        ReviewApiException e = new ReviewApiException(code, args);
+    public static BusinessRuleException withCause(Throwable cause, String code, Object... args) {
+        BusinessRuleException e = new BusinessRuleException(code, args);
         e.initCause(cause);
         return e;
     }
@@ -85,7 +85,7 @@ public class ReviewApiException extends RuntimeException {
             // Shaped like "ORA-20014: case already closed: 3\nORA-06512: at ...": keep only the part after the first colon on the first line
             String firstLine = text.split("\n", 2)[0];
             int colon = firstLine.indexOf(": ");
-            return new ReviewApiException(sql.getErrorCode(),
+            return new BusinessRuleException(sql.getErrorCode(),
                 colon >= 0 ? firstLine.substring(colon + 2) : firstLine, e);
         }
         return e;

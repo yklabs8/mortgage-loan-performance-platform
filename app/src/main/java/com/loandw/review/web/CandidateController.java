@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import com.loandw.review.repository.ReviewApiException;
+import com.loandw.review.BusinessRuleException;
 import com.loandw.review.repository.ReviewRepository;
 import com.loandw.review.service.ReviewService;
 
@@ -72,7 +72,7 @@ public class CandidateController {
             OperationLog.ok("OPEN", auth.getName(), "candidate=" + candidateId);
             redirect.addFlashAttribute("message", ui.get("done.opened"));
             return "redirect:/cases/" + caseId;
-        } catch (ReviewApiException e) {
+        } catch (BusinessRuleException e) {
             OperationLog.rejected("OPEN", auth.getName(), "candidate=" + candidateId, OperationLog.code(e));
             redirect.addFlashAttribute("error", ui.of(e));
             return "redirect:/candidates";

@@ -7,7 +7,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.loandw.review.repository.ReviewApiException;
+import com.loandw.review.BusinessRuleException;
 import com.loandw.review.repository.ReviewRepository;
 import com.loandw.review.repository.ReviewRepository.CaseDetail;
 
@@ -58,7 +58,7 @@ public class ReviewService {
         checkCanSee(caseId, userId);
         rejectTerminal(caseId, status, false);
         if (!List.of("ASSIGNED", "IN_REVIEW", "ESCALATED").contains(status)) {
-            throw new ReviewApiException("error.note.notAssigned", String.valueOf(caseId));
+            throw new BusinessRuleException("error.note.notAssigned", String.valueOf(caseId));
         }
         String target = "ASSIGNED".equals(status) ? "IN_REVIEW" : status;
         checkTransition(status, target);
@@ -74,17 +74,17 @@ public class ReviewService {
         String status = repo.lockCase(caseId);
         // Compare the state seen on the page while holding the lock; serializing two stale-page requests is not enough.
         if (!status.equals(expectedStatus)) {
-            throw new ReviewApiException("error.case.stale");
+            throw new BusinessRuleException("error.case.stale");
         }
         rejectTerminal(caseId, status, "REOPEN".equals(decisionType));
         String target = switch (decisionType) {
             case "CLOSE" -> "CLOSED";
             case "ESCALATE" -> "ESCALATED";
             case "REOPEN" -> "IN_REVIEW";
-            default -> throw new ReviewApiException("error.decide.badType", decisionType);
+            default -> throw new BusinessRuleException("error.decide.badType", decisionType);
         };
         if (!repo.allowsTransition(status, target)) {
-            throw new ReviewApiException("error.decide.notAllowed", status, target);
+            throw new BusinessRuleException("error.decide.notAllowed", status, target);
         }
         repo.insertDecision(caseId, managerId, decisionType, note.trim());
         repo.updateStatus(caseId, target, managerId);
@@ -98,19 +98,19 @@ public class ReviewService {
 
     private void rejectTerminal(long caseId, String status, boolean allowClosed) {
         if (repo.isTerminal(status) && !allowClosed) {
-            throw new ReviewApiException("error.case.closed", String.valueOf(caseId));
+            throw new BusinessRuleException("error.case.closed", String.valueOf(caseId));
         }
     }
 
     private void requireRole(long userId, String role, String code) {
         if (!repo.hasRole(userId, role)) {
-            throw new ReviewApiException(code);
+            throw new BusinessRuleException(code);
         }
     }
 
     private void checkTransition(String from, String to) {
         if (!from.equals(to) && !repo.allowsTransition(from, to)) {
-            throw new ReviewApiException("error.case.badTransition", from, to);
+            throw new BusinessRuleException("error.case.badTransition", from, to);
         }
     }
 

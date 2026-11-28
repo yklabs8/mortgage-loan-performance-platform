@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.loandw.review.repository.ReviewApiException;
+import com.loandw.review.BusinessRuleException;
 import com.loandw.review.service.ReviewService;
 
 /** Real Oracle: the owner revokes roles in the same transaction and builds concurrency fixtures; ordinary tests roll back, concurrency fixtures are cleaned by ID at the end. The restricted web account is verified separately by ReviewWebTest. */
@@ -86,7 +86,7 @@ class ReviewServiceTest {
         assertThat(jdbc.sql("select count(*) from case_status_history where case_id = :id")
             .param("id", id).query(Integer.class).single()).isEqualTo(4);
         assertThatThrownBy(() -> decide(id, "analyst_demo", "REOPEN"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.decide.managerOnly");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.decide.managerOnly");
         decide(id, "manager_demo", "REOPEN");
         assertThat(state(id)).isEqualTo("IN_REVIEW");
         assertThat(jdbc.sql("select count(*) from case_status_history where case_id = :id")
@@ -96,38 +96,38 @@ class ReviewServiceTest {
         assertThat(jdbc.sql("select count(*) from review_decision where case_id = :id and decided_as_role = 'MANAGER'")
             .param("id", id).query(Integer.class).single()).isEqualTo(2);
         assertThatThrownBy(() -> decide(id, "manager_demo", "REOPEN"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.decide.notAllowed");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.decide.notAllowed");
         decide(id, "manager_demo", "CLOSE");
         assertThat(jdbc.sql("select closed_at from risk_review_case where case_id = :id")
             .param("id", id).query(java.time.LocalDateTime.class).single()).isAfter(firstClosedAt);
         assertThat(jdbc.sql("select count(*) from risk_review_case where case_id = :id and closed_at is not null")
             .param("id", id).query(Integer.class).single()).isEqualTo(1);
         assertThatThrownBy(() -> service.addAnnotation(id, "analyst_demo", "note after close"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.case.closed");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.case.closed");
     }
 
     @Test
     void workflowRejections() {
         long id = open();
         assertThatThrownBy(() -> service.addAnnotation(id, "analyst_demo", "not assigned"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.note.notAssigned");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.note.notAssigned");
         assertThatThrownBy(() -> service.assignCase(id, userId("analyst_demo"), "analyst_demo"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.assign.managerOnly");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.assign.managerOnly");
         assertThatThrownBy(() -> service.assignCase(id, userId("manager_demo"), "manager_demo"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.assign.analystOnly");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.assign.analystOnly");
         service.assignCase(id, userId("analyst_demo"), "manager_demo");
         assertThatThrownBy(() -> decide(id, "analyst_demo", "CLOSE"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.decide.managerOnly");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.decide.managerOnly");
         assertThatThrownBy(() -> decide(id, "manager_demo", "CLOSE"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.decide.notAllowed");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.decide.notAllowed");
         service.addAnnotation(id, "analyst_demo", "note before escalation");
         decide(id, "manager_demo", "ESCALATE");
         assertThatThrownBy(() -> decide(id, "manager_demo", "ESCALATE"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.decide.notAllowed");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.decide.notAllowed");
         long candidate = jdbc.sql("select candidate_id from risk_review_case where case_id = :id")
             .param("id", id).query(Long.class).single();
         assertThatThrownBy(() -> service.openCase(candidate, "analyst_demo"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.candidate.taken");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.candidate.taken");
     }
 
     @Test
@@ -170,9 +170,9 @@ class ReviewServiceTest {
         decide(id, "manager_demo", "CLOSE");
         // Closed case, stale page state: the analyst must always get "no permission", not "closed" or "page expired".
         assertThatThrownBy(() -> service.assignCase(id, userId("analyst_demo"), "analyst_demo"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.assign.managerOnly");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.assign.managerOnly");
         assertThatThrownBy(() -> service.decideCase(id, "analyst_demo", "REOPEN", "stale page", "IN_REVIEW"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.decide.managerOnly");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.decide.managerOnly");
         assertThat(state(id)).isEqualTo("CLOSED");
     }
 
@@ -202,7 +202,7 @@ class ReviewServiceTest {
                     var attempt = executor.submit(() -> new TransactionTemplate(transactionManager).execute(status -> {
                         try {
                             return call.call();
-                        } catch (ReviewApiException e) {
+                        } catch (BusinessRuleException e) {
                             return e.getMessage();
                         } catch (Exception e) {
                             throw new IllegalStateException(e);
@@ -268,7 +268,7 @@ class ReviewServiceTest {
                     try {
                         service.assignCase(id, userId("analyst_demo"), "manager_demo");
                         return "SUCCESS";
-                    } catch (ReviewApiException e) {
+                    } catch (BusinessRuleException e) {
                         return e.getMessage();
                     } finally {
                         status.setRollbackOnly();
@@ -329,7 +329,7 @@ class ReviewServiceTest {
                             service.decideCase(id, "manager_demo", first.equals("CLOSE") ? "ESCALATE" : "CLOSE",
                                 "concurrent second", "IN_REVIEW");
                             return "SUCCESS";
-                        } catch (ReviewApiException e) {
+                        } catch (BusinessRuleException e) {
                             return e.getMessage();
                         } finally {
                             tx.setRollbackOnly();
@@ -391,7 +391,7 @@ class ReviewServiceTest {
     void noOpRequestsCannotBypassWorkflow() {
         long id = open();
         assertThatThrownBy(() -> service.addAnnotation(id, "analyst_demo", "not assigned: no status change, and still not allowed"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.note.notAssigned");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.note.notAssigned");
         assertThat(state(id)).isEqualTo("OPEN");
         assertThat(jdbc.sql("select count(*) from case_annotation where case_id = :id")
             .param("id", id).query(Integer.class).single()).isZero();
@@ -400,9 +400,9 @@ class ReviewServiceTest {
         decide(id, "manager_demo", "ESCALATE");
         // Escalating an escalated case changes no status, and must still reject the wrong role before the illegal transition.
         assertThatThrownBy(() -> decide(id, "analyst_demo", "ESCALATE"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.decide.managerOnly");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.decide.managerOnly");
         assertThatThrownBy(() -> decide(id, "manager_demo", "ESCALATE"))
-            .isInstanceOf(ReviewApiException.class).hasMessage("error.decide.notAllowed");
+            .isInstanceOf(BusinessRuleException.class).hasMessage("error.decide.notAllowed");
         assertThat(state(id)).isEqualTo("ESCALATED");
         assertThat(jdbc.sql("select count(*) from review_decision where case_id = :id")
             .param("id", id).query(Integer.class).single()).isEqualTo(1);

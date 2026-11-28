@@ -19,6 +19,8 @@ step() {
 step ruff .venv/bin/ruff check python test
 step ruff_format .venv/bin/ruff format --check python test
 step sqlfluff .venv/bin/sqlfluff lint source checks test
+step dw_comments scripts/run_sql.sh checks/check_comments.sql
+step oltp_comments env ORACLE_USER=loan_oltp scripts/run_sql.sh checks/check_comments.sql
 step rule_sync scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
 step cdc scripts/run_sql.sh source/dwd/run_cdc_review.sql
 step app_privileges .venv/bin/python python/check_app_privileges.py

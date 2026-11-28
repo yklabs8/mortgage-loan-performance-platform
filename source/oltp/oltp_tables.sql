@@ -329,4 +329,7 @@ comment on column review_decision.decided_by_user_id is 'Who decided (must be a 
 comment on column review_decision.decided_as_role is 'Role code written after the Java service layer verifies manager eligibility, always MANAGER; not used for historical role verification';
 comment on column review_decision.decision_note is 'Reason for the decision';
 comment on column review_decision.decided_at is 'Decision time';
+comment on column app_user.failed_login_count is 'Failed login attempts since reset; 0-99, reset to 0 on successful login, password change, or lock activation';
+comment on column app_user.locked_until is 'UTC timestamp until which login is blocked; null means no lock, a past timestamp means the lock expired';
+comment on column app_user.password_changed_at is 'Timestamp of the last password change; null means no password change has been recorded';
 -- noqa: enable=LT05

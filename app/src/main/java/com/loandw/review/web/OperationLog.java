@@ -3,7 +3,7 @@ package com.loandw.review.web;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.loandw.review.repository.ReviewApiException;
+import com.loandw.review.BusinessRuleException;
 
 /**
  * Write-operation log: one INFO line per open, assign, note, decision, and password change.
@@ -33,7 +33,7 @@ final class OperationLog {
     }
 
     /** Message code of a business rejection; business errors raised by database triggers have no code, so the error number is logged. */
-    static String code(ReviewApiException e) {
+    static String code(BusinessRuleException e) {
         return e.getCode() != null ? e.getCode() : "db." + e.getDbErrorCode();
     }
 }

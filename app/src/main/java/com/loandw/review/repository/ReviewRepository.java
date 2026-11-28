@@ -1,5 +1,7 @@
 package com.loandw.review.repository;
 
+import com.loandw.review.BusinessRuleException;
+
 import java.math.BigDecimal;
 import java.sql.Types;
 import java.time.LocalDate;
@@ -397,7 +399,7 @@ public class ReviewRepository {
         try {
             return openCaseCall(candidateId, userId);
         } catch (DataIntegrityViolationException e) {
-            throw ReviewApiException.withCause(e, "error.candidate.taken", String.valueOf(candidateId));
+            throw BusinessRuleException.withCause(e, "error.candidate.taken", String.valueOf(candidateId));
         }
     }
 
@@ -406,7 +408,7 @@ public class ReviewRepository {
             select count(*) from review_candidate where candidate_id=:id
                 and (candidate_source='TEST' or (candidate_source='DW' and exists (select 1 from review_evidence e where e.candidate_id=review_candidate.candidate_id)))
             """).param("id", candidateId).query(Integer.class).single();
-        if (allowed != 1) throw new ReviewApiException("error.candidate.noEvidence");
+        if (allowed != 1) throw new BusinessRuleException("error.candidate.noEvidence");
         var key = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             var statement = con.prepareStatement("""
@@ -419,7 +421,7 @@ public class ReviewRepository {
             statement.setLong(3, userId);
             return statement;
         }, key);
-        if (key.getKey() == null) throw new ReviewApiException("error.candidate.noEvidence");
+        if (key.getKey() == null) throw new BusinessRuleException("error.candidate.noEvidence");
         return key.getKey().longValue();
     }
 
@@ -429,9 +431,9 @@ public class ReviewRepository {
             return jdbc.sql("""
                 select current_status from risk_review_case where case_id = :id for update wait 3
                 """).param("id", caseId).query(String.class).optional()
-                .orElseThrow(() -> new ReviewApiException("error.notFound"));
+                .orElseThrow(() -> new BusinessRuleException("error.notFound"));
         } catch (DataAccessException e) {
-            throw ReviewApiException.from(e);
+            throw BusinessRuleException.from(e);
         }
     }
 
@@ -484,7 +486,7 @@ public class ReviewRepository {
         try {
             action.run();
         } catch (DataAccessException e) {
-            throw ReviewApiException.from(e);
+            throw BusinessRuleException.from(e);
         }
     }
 

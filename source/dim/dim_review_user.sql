@@ -52,4 +52,5 @@ comment on column dim_review_user.is_manager is 'Whether this version has the ma
 comment on column dim_review_user.valid_from is 'After events were introduced, the OLTP attribute or role change time; versions from before keep their observed time, and the earliest 1900 value marks an unknown start; inclusive';
 comment on column dim_review_user.valid_to is 'Time of the next event; versions from before events keep the next CDC observation time; exclusive, empty for the current version';
 comment on column dim_review_user.is_current is 'Y = current version, N = historical version';
+comment on column dim_review_user_identity.user_id is 'Stable user ID from OLTP app_user; shared by all historical dimension versions and referenced by review facts';
 -- noqa: enable=LT05

@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import com.loandw.review.repository.ReviewApiException;
+import com.loandw.review.BusinessRuleException;
 import com.loandw.review.repository.ReviewRepository;
 import com.loandw.review.repository.ReviewRepository.CaseDetail;
 import com.loandw.review.service.ReviewService;
@@ -121,7 +121,7 @@ public class CaseController {
             action.run();
             OperationLog.ok(operation, auth.getName(), target);
             redirect.addFlashAttribute("message", ui.get(doneCode));
-        } catch (ReviewApiException e) {
+        } catch (BusinessRuleException e) {
             OperationLog.rejected(operation, auth.getName(), target, OperationLog.code(e));
             redirect.addFlashAttribute("error", ui.of(e));
         } catch (AccessDeniedException e) {

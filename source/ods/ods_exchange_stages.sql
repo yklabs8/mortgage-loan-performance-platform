@@ -15,4 +15,6 @@ create table ods_perf_stage for exchange with table ods_perf;
 alter table ods_perf_stage add constraint ods_perf_stage_pk
    primary key (release_id, loan_identifier, monthly_reporting_period);
 
+comment on table ods_orig_stage is 'Origination partition staging table; load_ods_from_ext writes rows, validates them, and exchanges the staged partition into ods_orig';
+comment on table ods_perf_stage is 'Monthly performance partition staging table; load_ods_from_ext writes rows, validates them, and exchanges the staged partition into ods_perf';
 -- noqa: enable=all

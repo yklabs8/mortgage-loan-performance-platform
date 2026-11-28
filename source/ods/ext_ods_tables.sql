@@ -6,6 +6,12 @@
 --       ext_ods_orig and ext_ods_perf split | fields matching ods_orig and ods_perf (new layout, R47 onward).
 --       Preserve values with notrim; empty fields become null; reject limit 0 fails on any unreadable row.
 --       load_ods_from_ext sets location for each input; placeholder.txt is only a placeholder.
+-- Data flow: scripts/4_load_ods_ext.sh copies source files into ODS_EXT_DIR.
+--             load_ods_from_ext reads ext_ods_raw_line to validate complete lines
+--             and field counts, then reads ext_ods_orig into ods_orig_stage
+--             or ext_ods_perf into ods_perf_stage before partition exchange.
+-- External tables read files; no process inserts rows into these tables.
+-- Oracle does not support dictionary comments on external tables.
 -- Requires: ODS_EXT_DIR created and granted by scripts/3_create_ext_dir.sh.
 -- Called once by scripts/2_create_ods.sh through scripts/run_sql.sh.
 
