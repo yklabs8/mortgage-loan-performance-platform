@@ -8,7 +8,7 @@
 #          5. capture the review changes into the warehouse, reconcile them with OLTP, and recompute the monthly review report
 # Usage: LOAN_DW_TARGET=E2E scripts/run_end_to_end.sh <release> <reporting month YYYY-MM-01> <year>...
 #        for example: LOAN_DW_TARGET=E2E scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015
-# Requires: a new Oracle container for the target (see docs/setup.md, "End-to-end test"); passwords for loan_dw, loan_oltp, loan_app,
+# Requires: a new Oracle container for the target (see docs/setup.md, "End-to-end test"); passwords for loan_dw, loan_oltp, loan_app, loan_bi,
 #           and loan_test saved with python/password_store.py; each archive extracted to ../data/extracted/<release>/sample_<year>/
 # Note: it creates accounts and commits data, so it refuses any target other than E2E; the web application listens on port 8091
 set -euo pipefail

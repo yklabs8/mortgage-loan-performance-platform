@@ -4,9 +4,9 @@
 #          1. Create loan_oltp and, on E2E only, loan_test (scripts 6 and 7) and the login-only web account loan_app
 #          2. Deploy the objects below, each as its owner
 #          3. Grant the cross-account reads
-#          4. Grant the least-privilege web account (scripts/8_create_app_user.sh)
+#          4. Grant the least-privilege web and Tableau accounts (scripts 8 and 12)
 # Usage: scripts/5_create_schema.sh
-# Requires: ODS objects created (2_create_ods.sh); passwords for loan_oltp and loan_app (also loan_test on E2E) saved with python/password_store.py set
+# Requires: ODS objects created (2_create_ods.sh); passwords for loan_oltp, loan_app, and loan_bi (also loan_test on E2E) saved with python/password_store.py set
 # Note: run once on a new development database; it does not upgrade an existing installation
 set -euo pipefail  # stop immediately if any step fails
 
@@ -110,6 +110,7 @@ for step in "${steps[@]}"; do  # each entry is "owner file"
 done
 
 scripts/8_create_app_user.sh
+scripts/12_create_bi_user.sh
 owners=(loan_dw loan_oltp)
 if [ "${LOAN_DW_TARGET:-}" = "E2E" ]; then owners+=(loan_test); fi
 for owner in "${owners[@]}"; do  # no invalid object may remain

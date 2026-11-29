@@ -33,6 +33,7 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
    python3.11 -m venv .venv
    .venv/bin/python -m pip install -r requirements.txt
    .venv/bin/python python/password_store.py set loan_dw
+   .venv/bin/python python/password_store.py set loan_bi
    scripts/2_create_ods.sh
    ```
 
@@ -123,7 +124,7 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
 docker volume create oracle-e2e-data
 docker run -d --name oracle-e2e -p 127.0.0.1:1524:1521 -e ENABLE_ARCHIVELOG=false -e ENABLE_FORCE_LOGGING=false -v oracle-e2e-data:/opt/oracle/oradata container-registry.oracle.com/database/free:23.26.3.0@sha256:f988b0c04c4c386cd306a2a914c0d7a9702d83acc31b064a28ad8eb6278a8fba
 export LOAN_DW_TARGET=E2E
-for user in loan_dw loan_oltp loan_app loan_test; do .venv/bin/python python/password_store.py set $user; done
+for user in loan_dw loan_oltp loan_app loan_test loan_bi; do .venv/bin/python python/password_store.py set $user; done
 scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015 > logs/e2e.log 2>&1
 tail -n 30 logs/e2e.log
 ```
@@ -132,11 +133,9 @@ The run ends with “End-to-end test passed” and takes about 20 minutes on a l
 
 ## Dashboards
 
-The Tableau workbook `dashboards/loan_risk_dashboards.twb` has four dashboards: roll rates, vintage delinquency, modification outcomes, and cure and final outcome. It reads CSV exports of the analysis tables from `dashboards/data/` (not in git). Export the CSV files for Tableau, then open the workbook in Tableau:
+The Tableau workbook `dashboards/loan_risk_dashboards.twb` has four dashboards: roll rates, vintage delinquency, modification outcomes, and cure and final outcome. Tableau connects directly to the seven `loan_dw.ADS_*` analysis tables using the read-only `loan_bi` account. `scripts/5_create_schema.sh` creates that account through `scripts/12_create_bi_user.sh` and grants only the seven table reads in `source/ops/grant_dw_to_bi.sql`.
 
-```bash
-.venv/bin/python python/export_dashboard_csv.py "$RELEASE" dashboards/data
-```
+Save the `loan_bi` password with `python/password_store.py set loan_bi` before deploying the schema. Open the workbook in Tableau Desktop and enter that password when prompted. The workbook stores the server `127.0.0.1`, port `1524`, service `FREEPDB1`, and username `loan_bi`; it stores no password. The Oracle JDBC driver must be available to Tableau. In the data source, select schema `LOAN_DW`; Oracle column names are uppercase, and the workbook calculations use those names.
 
 ## Tests
 
@@ -197,7 +196,7 @@ SQL
 unset ut3_password
 ```
 
-The installer runs from the writable `/tmp` directory because its helper scripts create temporary SQL files. Public grants survive deletion and recreation of the four project accounts; rebuilding those accounts requires no utPLSQL grant restoration. `scripts/7_create_test_user.sh` grants `create procedure` to `loan_test` so the test account can compile its own suites. Deploy each suite before running it:
+The installer runs from the writable `/tmp` directory because its helper scripts create temporary SQL files. Public grants survive deletion and recreation of the five project accounts; rebuilding those accounts requires no utPLSQL grant restoration. `scripts/7_create_test_user.sh` grants `create procedure` to `loan_test` so the test account can compile its own suites. Deploy each suite before running it:
 
 ```bash
 ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_review_workflow.sql

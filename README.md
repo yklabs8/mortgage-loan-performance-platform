@@ -21,7 +21,7 @@ review candidates (PL/SQL) ──► review application         Tableau dashboar
         └── review report ◄── CDC ◄──┘
 ```
 
-Every layer is built in Oracle: external tables read the source files into ODS, and PL/SQL procedures load the dimensions, the monthly fact table, the per-loan summaries, and the analysis tables. One PL/SQL procedure applies the effective review rule to the monthly facts and publishes loans that newly reached 60+ days delinquent, with their evidence, to the review database in one transaction. The delivery key combines release, reporting month, and rule version; an already published delivery returns its existing number immediately. Analysts and managers work the cases in the review application. Change data capture copies the case changes back into the warehouse, which builds the monthly review report. The Tableau dashboards read the analysis tables. The run log records each pipeline name, arguments, status, and start/end timestamps.
+Every layer is built in Oracle: external tables read the source files into ODS, and PL/SQL procedures load the dimensions, the monthly fact table, the per-loan summaries, and the analysis tables. One PL/SQL procedure applies the effective review rule to the monthly facts and publishes loans that newly reached 60+ days delinquent, with their evidence, to the review database in one transaction. The delivery key combines release, reporting month, and rule version; an already published delivery returns its existing number immediately. Analysts and managers work the cases in the review application. Change data capture copies the case changes back into the warehouse, which builds the monthly review report. The Tableau dashboards connect directly to seven analysis tables through the read-only loan_bi account. The run log records each pipeline name, arguments, status, and start/end timestamps.
 
 ## Components
 
@@ -35,7 +35,7 @@ Every layer is built in Oracle: external tables read the source files into ODS, 
 | Review candidates | One PL/SQL procedure locks publication, applies the effective review rule, and publishes each new 60+ loan with its origination fields and up to 13 months of history in one transaction. A unique release, month, and rule version key makes repeated publication return the existing delivery, and each case reads the single evidence record of its candidate. | Done |
 | Change data capture | Timestamp-based extraction of review changes from OLTP into case fact tables with an overlap window for late commits, a user dimension kept as SCD2, and a monthly review report reconciled against OLTP. | Done |
 | End-to-end test | One script deploys an empty database, loads the four sample years, builds every layer, publishes candidates, walks one case through the web application over HTTP, captures the changes, and checks the monthly review report. | Done |
-| Dashboards | Four Tableau dashboards with eight charts; representative numerators and denominators match independent database queries, and native dashboard images match the checked CSV exports. | Done |
+| Dashboards | Four Tableau dashboards with eight charts, connected directly to Oracle analysis tables through the read-only loan_bi account. | Done |
 
 ## Analyses
 
@@ -113,7 +113,7 @@ source/dws/    Per-loan performance and modification summaries
 source/ads/    Three analyses, five segmented outputs, monthly review report
 source/dq/     Quality run/results and issue/quarantine tables, ODS readiness view
 source/rpt/    Read-only report views
-source/oltp/   Review tables, triggers, seed data, candidate delivery and temporary staging tables, delinquency conversion function, publication procedure
+source/oltp/   Review tables, triggers, seed data, candidate publication records, delinquency conversion function, publication procedure
 source/ops/    Account grants and pipeline run log
 app/           Review web application (Spring Boot, Thymeleaf, Spring Security) and its tests
 checks/        Source/detail quality, load gate, CDC reconciliation, invalid-object checks
