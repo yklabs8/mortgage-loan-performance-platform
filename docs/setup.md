@@ -14,10 +14,12 @@ The manifest records archive filenames, sizes, and SHA-256 checksums. Verify the
 
 Run these commands from the repository root in a bash shell. You need Docker and Python 3.11; the review application needs Java 17 and Maven.
 
+The pinned Oracle Database image below runs database version `23.26.3.0.0`.
+
 1. Start a new Oracle Database Free container, then wait for its health check. If you already created `oracle-db`, skip `docker run` and use the waiting script. The container uses a persistent Docker volume named `oracle-data`.
 
    ```bash
-   docker run -d --name oracle-db -p 1521:1521 -e ENABLE_ARCHIVELOG=false -e ENABLE_FORCE_LOGGING=false -v oracle-data:/opt/oracle/oradata container-registry.oracle.com/database/free:latest
+   docker run -d --name oracle-db -p 1521:1521 -e ENABLE_ARCHIVELOG=false -e ENABLE_FORCE_LOGGING=false -v oracle-data:/opt/oracle/oradata container-registry.oracle.com/database/free:23.26.3.0@sha256:f988b0c04c4c386cd306a2a914c0d7a9702d83acc31b064a28ad8eb6278a8fba
    scripts/0_start_db.sh
    ```
 
@@ -125,7 +127,7 @@ Run these commands from the repository root in a bash shell. You need Docker and
 
 ```bash
 docker volume create oracle-e2e-data
-docker run -d --name oracle-e2e -p 127.0.0.1:1524:1521 -e ENABLE_ARCHIVELOG=false -e ENABLE_FORCE_LOGGING=false -v oracle-e2e-data:/opt/oracle/oradata container-registry.oracle.com/database/free:latest
+docker run -d --name oracle-e2e -p 127.0.0.1:1524:1521 -e ENABLE_ARCHIVELOG=false -e ENABLE_FORCE_LOGGING=false -v oracle-e2e-data:/opt/oracle/oradata container-registry.oracle.com/database/free:23.26.3.0@sha256:f988b0c04c4c386cd306a2a914c0d7a9702d83acc31b064a28ad8eb6278a8fba
 export LOAN_DW_TARGET=E2E
 for user in loan_dw loan_oltp loan_app loan_test; do .venv/bin/python python/password_store.py set $user; done
 scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015 > logs/e2e.log 2>&1
