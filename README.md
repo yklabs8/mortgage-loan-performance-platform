@@ -85,7 +85,7 @@ Vintage delinquency dashboard with quarter curves and the month-36 attribute com
 
 ## Status
 
-Updated at each milestone. As of November 27, 2026, Milestones 1–6 are Done. The empty-database rerun passed with exit code 0 in 15 minutes 27 seconds, and the eight dashboard checks passed. The table DDL matches the installed schema; the logical and relational images need a refresh in Data Modeler.
+As of November 29, 2026, Milestones 1–6 are Done and Milestone 7 is in progress.
 
 | # | Milestone | Main deliverables | Target date | Status |
 |---|---|---|---|---|
