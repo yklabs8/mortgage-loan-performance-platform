@@ -1,14 +1,12 @@
 # Setup and load the sample years
 
-Steps 1–8 load the Freddie Mac sample years into the warehouse with archive checks and quality gates and check the results; steps 9–10 select review candidates in Oracle, run the review application, and capture its changes back into the warehouse. The end-to-end test at the end runs all of these steps on an empty database with one script. This version passed it with the 2006, 2007, 2010, and 2015 samples of release R47.
+Steps 1–8 load the Freddie Mac sample years into the warehouse with row-count checks and quality gates and check the results; steps 9–10 select review candidates in Oracle, run the review application, and capture its changes back into the warehouse. The end-to-end test at the end runs all of these steps on an empty database with one script. This version passed it with the 2006, 2007, 2010, and 2015 samples of release R47.
 
 ## Source data
 
 The [Freddie Mac Single-Family Loan-Level Dataset page](https://www.freddiemac.com/research/datasets/sf-loanlevel-dataset) provides a sample archive for each origination year. A full vintage year has a random sample of 50,000 loans; a partial year has fewer. Each archive has one origination file and one monthly performance file, both pipe-delimited. A vintage is the year a loan originated. Older vintages usually have more months of observed performance. This version uses four origination years that span the 2008 financial crisis: 2006 and 2007 (originated before it), 2010 (just after it), and 2015. The database tests use their own small fixtures where they can; the candidate selection test and the end-to-end test read the loaded years.
 
 Download the four R47 sample archives (`sample_YYYY.zip`) in the July 2026 layout: `sample_orig_YYYY.txt` and `sample_perf_YYYY.txt`. The File Layout and User Guide on the data page explain the columns and codes. Source data is not distributed in this repository.
-
-The manifest records archive filenames, sizes, and SHA-256 checksums. Verify the exact archives listed in the manifest before loading. For different archives, build a matching manifest outside the raw directory.
 
 ## Steps
 
@@ -46,11 +44,7 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
    RAW_DIR="../data/raw/$RELEASE"
    mkdir -p "$RAW_DIR"
    # Copy the downloaded ZIPs to "$RAW_DIR/" using your file manager.
-   .venv/bin/python python/raw_manifest.py build ../data/raw ../data/my_manifest.csv
-   .venv/bin/python python/raw_manifest.py verify ../data/raw ../data/my_manifest.csv
    ```
-
-   `build` records every non-hidden file under `../data/raw` with its release folder; `verify` must finish with “All N files in the manifest match” before loading. Keep the manifest outside that directory so it cannot list itself. To verify the exact archives listed in `docs/raw_manifest.csv`, instead use `../data/raw` as the raw directory and that CSV as the manifest; missing listed archives make verification fail.
 
 5. Inspect and extract each archive with Python's standard library. Choose the table names from the two filenames shown by the listing, not from the origination year. The example commands below assume the Release 47 layout.
 

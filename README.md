@@ -7,7 +7,7 @@ The data are four origination years from the Freddie Mac sample files, 2006, 200
 ## Architecture
 
 ```text
-Freddie Mac archives ──► checksum manifest
+Freddie Mac archives
         │
         ▼
 ODS (raw text, per release) ──► quality gate: stop / quarantine / warn
@@ -27,7 +27,6 @@ Every layer is built in Oracle: external tables read the source files into ODS, 
 
 | Component | What it does | Status |
 |---|---|---|
-| Raw archive | SHA-256 manifest; downloaded archives are verified with a manual command before loading. | Done |
 | ODS layer | Loads origination and monthly files as text, tagged with release and source file; a reload replaces one file's partition as a single step. | Done |
 | Analytical star schema | Date, geography, servicer, loan, and code dimensions; release-partitioned monthly facts; per-loan summaries; eight analysis tables. | Done |
 | Data quality | Rule results and offending rows are recorded; HARD failures stop the load, invalid loan references and months can be quarantined, warnings are kept. | Done |
@@ -91,7 +90,7 @@ Updated at each milestone. As of November 27, 2026, Milestones 1–6 are Done. T
 | # | Milestone | Main deliverables | Target date | Status |
 |---|---|---|---|---|
 | 1 | Project Proposal | Proposal submitted | 09/19/2026 | Done |
-| 2 | Environment, Source Data, and OLTP Design | Oracle in Docker; source data with checksum manifest; ODS loaded; OLTP conceptual, logical, and relational design (3NF) | 10/03/2026 | Done |
+| 2 | Environment, Source Data, and OLTP Design | Oracle in Docker; source data; ODS loaded; OLTP conceptual, logical, and relational design (3NF) | 10/03/2026 | Done |
 | 3 | Thin End-to-End Path | One vintage through every layer: ODS → first fact table with DIM_DATE → one delinquency metric → one Tableau chart; OLTP models in Data Modeler, DDL, core tables; review candidates from the warehouse shown on one web page | 10/17/2026 | Done |
 | 4 | Thicken the Databases and ETL | OLTP: all tables, indexes, triggers, functions, procedures, sample data, constraint and trigger tests, rule-mapping additions, Data Modeler models and DDL. Warehouse: full star schema with DIM_DATE, Enterprise / Logical / Relational models and DDL; ETL with external tables and PL/SQL; data quality rules and reconciliation; all three analyses | 10/31/2026 | Done |
 | 5 | Thicken the Application and Change Processing | Analyst and Manager pages with menus; role-based grants and password management; validation, confirmations, SQL-injection and XSS protection; timestamp-based CDC from OLTP to the warehouse | 11/14/2026 | Done |
@@ -119,7 +118,7 @@ source/ops/    Account grants and pipeline run log
 app/           Review web application (Spring Boot, Thymeleaf, Spring Security) and its tests
 checks/        Source/detail quality, load gate, CDC reconciliation, invalid-object checks
 test/          Database tests for loaders, review workflow, CDC, report, dimensions, privileges, candidate selection and publication; end-to-end review walk-through
-docs/          Setup steps, metric definitions, source-field map, review design, manifest, images
+docs/          Setup steps, metric definitions, source-field map, review design, images
 docs/model/    Enterprise, logical, and relational diagrams and checked table DDL
 dashboards/    Tableau workbook with four dashboards and eight charts
 ```

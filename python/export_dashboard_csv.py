@@ -3,7 +3,7 @@
 Usage: .venv/bin/python python/export_dashboard_csv.py <release> <output directory>
 For example: .venv/bin/python python/export_dashboard_csv.py R47 dashboards/data
 Writes one <table>.csv per analysis table with a header row; columns follow the table definition, without the release label;
-rows are in a fixed order, so the same data always gives byte-identical files.
+rows are written in a fixed order so a rerun produces the same file for Tableau.
 """
 
 import csv
