@@ -174,7 +174,34 @@ Web application tests (security requirements, full workflow from candidate to mo
 scripts/11_run_app.sh test
 ```
 
-**utPLSQL installation before deploying suites.** The five suites below use [utPLSQL](https://github.com/utPLSQL/utPLSQL) v3.2.3, installed into the database with grants for `loan_dw`, `loan_oltp`, and `loan_test`; each file is deployed first and then run. Install the framework in the end-to-end database before running `scripts/run_tests.sh`. The framework installation must also grant `create procedure` to `loan_test`, so this dedicated test account can compile its own test packages. Run `grant create procedure to loan_test;` as an administrator in `FREEPDB1` before deploying the suites:
+**utPLSQL installation before deploying suites.** The five suites below use [utPLSQL v.3.2.3](https://github.com/utPLSQL/utPLSQL/releases/tag/v.3.2.3) (runtime version `v.3.2.3.4508`). Install the framework once in `FREEPDB1` on a new end-to-end database before running `scripts/run_tests.sh`. Download the official Release attachments outside the repository and verify their SHA-256 before extracting:
+
+```bash
+mkdir -p ../data/tools
+curl -fL https://github.com/utPLSQL/utPLSQL/releases/download/v.3.2.3/utPLSQL.zip -o ../data/tools/utPLSQL.zip
+curl -fL https://github.com/utPLSQL/utPLSQL/releases/download/v.3.2.3/utPLSQL.zip.sha256 -o ../data/tools/utPLSQL.zip.sha256
+(cd ../data/tools && shasum -a 256 -c utPLSQL.zip.sha256)
+unzip ../data/tools/utPLSQL.zip -d ../data/tools/utPLSQL-v.3.2.3
+```
+
+The verified ZIP SHA-256 is `6e650fc497bce02ae611e185e66c72204f0b984a024a41733b5452e7fb6db47a`.
+
+Run the official `install_headless.sql` as SYSDBA in `FREEPDB1`. This command is for a fresh database without an existing `UT3` account. The installer creates `UT3`, installs the framework, and creates public synonyms and grants. Enter a new framework password when prompted; the shell reads it without echo and passes it through standard input:
+
+```bash
+docker cp ../data/tools/utPLSQL-v.3.2.3/utPLSQL oracle-e2e:/tmp/utplsql
+read -rs -p 'New UT3 password (letters and digits, at least 12 characters): ' ut3_password
+printf '\n'
+docker exec -i -w /tmp oracle-e2e sqlplus -s / as sysdba <<SQL
+whenever sqlerror exit failure rollback
+set echo off verify off
+alter session set container=FREEPDB1;
+@/tmp/utplsql/source/install_headless.sql UT3 "$ut3_password" USERS
+SQL
+unset ut3_password
+```
+
+The installer runs from the writable `/tmp` directory because its helper scripts create temporary SQL files. Public grants survive deletion and recreation of the four project accounts; rebuilding those accounts requires no utPLSQL grant restoration. `scripts/7_create_test_user.sh` grants `create procedure` to `loan_test` so the test account can compile its own suites. Deploy each suite before running it:
 
 ```bash
 ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_review_workflow.sql

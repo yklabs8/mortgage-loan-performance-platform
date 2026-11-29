@@ -28,7 +28,7 @@ begin
    else
       execute immediate 'alter user $test_user identified by "$pw"';
    end if;
-   execute immediate 'grant create session to $test_user';
+   execute immediate 'grant create session, create procedure to $test_user';
 end;
 /
 exit

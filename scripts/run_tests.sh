@@ -33,7 +33,7 @@ from db import connect_test_database
 with connect_test_database() as conn, conn.cursor() as cur:
     cur.execute("select count(*) from all_objects where owner=\x27UT3\x27 and object_name=\x27UT\x27 and object_type=\x27PACKAGE\x27 and status=\x27VALID\x27")
     if cur.fetchone()[0] != 1:
-        sys.exit("utPLSQL is not installed; see docs/setup.md, Tests: utPLSQL installation before deploying suites")
+        sys.exit("utPLSQL is not installed or not granted to this account; see docs/setup.md, Tests: utPLSQL installation before deploying suites")
 '
 for entry in 'loan_oltp test_review_workflow' 'loan_test test_dim_review_rule' \
   'loan_dw test_dim_review_user' 'loan_test test_review_cdc' \
