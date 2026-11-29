@@ -9,7 +9,7 @@ begin
    begin
       execute immediate
          'update loan_oltp.user_change_event '
-         || 'set loaded_at = loaded_at where 1 = 0';
+         || 'set event_at = event_at where 1 = 0';
       exception
          when others then
             if sqlcode in (-1031, -41900) then

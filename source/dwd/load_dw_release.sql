@@ -103,7 +103,6 @@ begin
       load_ads_vintage_dlq60_curve(in_release_id);
       load_ads_dlq_transition_monthly(in_release_id);
       load_ads_modification_outcome(in_release_id);
-      load_ads_dlq_transition_segment(in_release_id);
       load_ads_final_outcome_segment(in_release_id);
       load_ads_cure_redefault_segment(in_release_id);
       load_ads_vintage_dlq60_segment(in_release_id);

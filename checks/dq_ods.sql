@@ -426,15 +426,6 @@ select
 from dq_issue
 where run_id = :dq_run_id and rule_id = 'DQ017';
 
-insert into dq_quarantine (
-   issue_id, release_id, source_table, source_file, loan_identifier
-   , raw_period, rule_id, reason
-)
-select issue_id, release_id, source_table, source_file, loan_identifier
-   , raw_period, rule_id, reason
-from dq_issue
-where run_id = :dq_run_id and disposition = 'QUARANTINE';
-
 commit;
 
 select
@@ -463,9 +454,9 @@ begin
                when c.rule_id = 'DQ004' then count(distinct q.loan_identifier)
                else count(*)
             end
-            from dq_quarantine q
-            inner join dq_issue i on i.issue_id = q.issue_id
-            where i.run_id = :dq_run_id and q.rule_id = c.rule_id
+            from dq_issue q
+            where q.run_id = :dq_run_id and q.rule_id = c.rule_id
+               and q.disposition = 'QUARANTINE'
          )
       );
    if l_hard_failed > 0 then

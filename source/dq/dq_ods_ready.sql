@@ -1,6 +1,6 @@
 -- Name: dq_ods_ready.sql
 -- Purpose: expose, per release, only the latest ODS check run that is complete (every current rule ran), passed, and is later than the last load.
--- Requires: dq_run, dq_check_result, dq_issue, dq_quarantine, ods_load_event.
+-- Requires: dq_run, dq_check_result, dq_issue, ods_load_event.
 -- Called by: scripts/5_create_schema.sh; read by checks/require_dq_ods.sql and warehouse loading.
 
 create or replace view dq_ods_ready_run as
@@ -50,9 +50,10 @@ where
                         then count(distinct q.loan_identifier)
                      else count(*)
                   end
-               from dq_quarantine q
-               inner join dq_issue i on q.issue_id = i.issue_id
-               where i.run_id = r.run_id and q.rule_id = c.rule_id
+               from dq_issue q
+               where
+                  q.run_id = r.run_id and q.rule_id = c.rule_id
+                  and q.disposition = 'QUARANTINE'
             )
          )
    );
@@ -66,8 +67,8 @@ select distinct
    , q.loan_identifier
    , q.raw_period
 from dq_ods_ready_run r
-inner join dq_issue i on r.run_id = i.run_id
-inner join dq_quarantine q on i.issue_id = q.issue_id;
+inner join dq_issue q on r.run_id = q.run_id
+where q.disposition = 'QUARANTINE';
 
 -- noqa: disable=LT05
 comment on table dq_ods_ready_run is 'Per release, the latest ODS check run must be complete, passed, and later than the last load';

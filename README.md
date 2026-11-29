@@ -111,7 +111,7 @@ source/dim/    Date, loan, geography, servicer, status/code, review rule (SCD2) 
 source/dwd/    Partitioned monthly fact, release loading, review case facts and CDC procedure
 source/dws/    Per-loan performance and modification summaries
 source/ads/    Three analyses, five segmented outputs, monthly review report
-source/dq/     Quality run/results and issue/quarantine tables, ODS readiness view
+source/dq/     Quality run/results and issue table, ODS readiness view
 source/rpt/    Read-only report views
 source/oltp/   Review tables, triggers, seed data, candidate publication records, delinquency conversion function, publication procedure
 source/ops/    Account grants and pipeline run log

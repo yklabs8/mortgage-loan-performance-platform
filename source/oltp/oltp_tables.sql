@@ -55,13 +55,9 @@ create table user_change_event (
    , is_active varchar2(1) not null
    , role_list varchar2(100)
    , is_manager varchar2(1) not null
-   , loaded_at timestamp(6)
    , constraint user_change_event_pk primary key (event_id)
    , constraint user_change_event_manager_ck check (is_manager in ('Y', 'N'))
 );
-
-create index user_change_event_pending_idx
-on user_change_event (loaded_at, event_id);
 
 -- ========== Review rules ==========
 
@@ -259,7 +255,6 @@ comment on column user_change_event.full_name is 'Full name after the change';
 comment on column user_change_event.is_active is 'Active status after the change';
 comment on column user_change_event.role_list is 'Role codes after the change';
 comment on column user_change_event.is_manager is 'Manager role after the change';
-comment on column user_change_event.loaded_at is 'Optional write-back time; the warehouse extraction tracks its progress in its own watermark table and does not write this column';
 comment on table review_rule is 'OLTP: review rules (which loans enter manual review); rule parameters are in review_rule_version, and changing a rule adds a new version instead of overwriting the old one';
 comment on column review_rule.rule_id is 'Rule ID';
 comment on column review_rule.rule_code is 'Rule code, unique';
