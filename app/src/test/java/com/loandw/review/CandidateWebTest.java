@@ -59,9 +59,9 @@ class CandidateWebTest {
             var j = JdbcClient.create(new SingleConnectionDataSource(c, true));
             long rule = j.sql("select min(rule_version_id) from review_rule_version").query(Long.class).single();
             j.sql("""
-                insert into review_candidate_delivery (source_release_id, reporting_month, rule_version_id, set_sha256, status)
-                values (:release, date '2020-06-01', :rule, :sha, 'PUBLISHED')
-                """).param("release", prefix).param("rule", rule).param("sha", "a".repeat(64)).update();
+                insert into review_candidate_delivery (source_release_id, reporting_month, rule_version_id, status)
+                values (:release, date '2020-06-01', :rule, 'PUBLISHED')
+                """).param("release", prefix).param("rule", rule).update();
             delivery = j.sql("select delivery_id from review_candidate_delivery where source_release_id=:release")
                 .param("release", prefix).query(Long.class).single();
             for (int i=0; i<105; i++) {

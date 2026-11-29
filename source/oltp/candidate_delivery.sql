@@ -1,5 +1,5 @@
 -- Name: candidate_delivery.sql
--- Purpose: define candidate delivery, immutable evidence, publication locking, and two transaction-local staging tables.
+-- Purpose: define candidate delivery, immutable evidence, publication locking, and publication status.
 -- Requires: oltp_tables.sql; run once by loan_oltp through scripts/run_sql.sh.
 -- Called by: scripts/5_create_schema.sh after source/oltp/oltp_tables.sql.
 -- run_sql.sh already exits at the first SQL error.
@@ -15,7 +15,6 @@ create table review_candidate_delivery (
    , source_release_id varchar2(10) not null
    , reporting_month date not null
    , rule_version_id number not null
-   , set_sha256 varchar2(64) not null
    , constraint review_candidate_delivery_uk unique (
       source_release_id, reporting_month, rule_version_id
    )
@@ -97,11 +96,10 @@ commit;
 
 -- Column comments spell out the contract column names and may exceed 80 columns.
 -- noqa: disable=LT05
-comment on table review_candidate_delivery is 'Publication status and digest for each release, reporting month, and rule version';
+comment on table review_candidate_delivery is 'Publication status for each release, reporting month, and rule version';
 comment on column review_candidate_delivery.source_release_id is 'Warehouse release selected for publication';
 comment on column review_candidate_delivery.reporting_month is 'Reporting month selected for publication';
 comment on column review_candidate_delivery.rule_version_id is 'Review rule version applied to the publication';
-comment on column review_candidate_delivery.set_sha256 is 'SHA-256 of the ordered candidate and evidence collection';
 comment on column review_candidate_delivery.delivery_id is 'Identity number of the candidate publication';
 comment on column review_candidate_delivery.status is 'Publication state: PREPARING, PUBLISHED, or FAILED';
 comment on column review_candidate_delivery.error_message is 'Oracle error recorded when candidate publication fails';
@@ -149,53 +147,3 @@ comment on table review_candidate_publish_lock is 'Singleton row serializing can
 comment on column review_candidate_publish_lock.lock_id is 'Singleton publication lock identifier, always 1';
 comment on column review_candidate.candidate_source is 'Source: SAMPLE seed candidate, DW published by candidate_publish with evidence, TEST test fixture';
 -- noqa: enable=LT05
-
-create global temporary table review_candidate_stage (
-   rule_version_id number not null
-   , data_source varchar2(3) not null
-   , loan_identifier varchar2(12) not null
-   , reporting_month date not null
-   , source_release_id varchar2(10)
-   , rule_code varchar2(50)
-   , version_no number
-   , min_delinquency_status number
-   , classic_fico number
-   , original_upb number
-   , original_loan_to_value_ltv number
-   , original_interest_rate number
-   , property_state varchar2(3)
-   , origination_year number
-   , first_payment_date date
-   , current_loan_delinquency_status varchar2(3)
-   , current_actual_upb number
-   , current_interest_rate number
-   , zero_balance_code varchar2(3)
-   , zero_balance_effective_date date
-   , modification_flag varchar2(3)
-   , previous_delinquency_status varchar2(3)
-   , previous_month_missing varchar2(5)
-   , missing_months varchar2(200)
-   , constraint rcs_pk primary key (
-      rule_version_id, data_source, loan_identifier, reporting_month
-   )
-) on commit delete rows;
-
-create global temporary table review_evidence_month_stage (
-   data_source varchar2(3) not null
-   , loan_identifier varchar2(12) not null
-   , monthly_reporting_period date not null
-   , current_loan_delinquency_status varchar2(3)
-   , current_actual_upb number
-   , current_interest_rate number
-   , zero_balance_code varchar2(3)
-   , zero_balance_effective_date date
-   , modification_flag varchar2(3)
-   , constraint rems_pk primary key (
-      data_source, loan_identifier, monthly_reporting_period
-   )
-) on commit delete rows;
-
-comment on table review_candidate_stage
-is 'Transaction-local candidate and evidence snapshot for one publication';
-comment on table review_evidence_month_stage
-is 'Transaction-local monthly performance snapshot for one publication';

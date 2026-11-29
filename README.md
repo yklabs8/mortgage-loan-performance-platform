@@ -21,7 +21,7 @@ review candidates (PL/SQL) ──► review application         Tableau dashboar
         └── review report ◄── CDC ◄──┘
 ```
 
-Every layer is built in Oracle: external tables read the source files into ODS, and PL/SQL procedures load the dimensions, the monthly fact table, the per-loan summaries, and the analysis tables. One PL/SQL procedure applies the effective review rule to the monthly facts and publishes loans that newly reached 60+ days delinquent, with their evidence, to the review database in one transaction. A SHA-256 digest of the complete selection makes identical publications a no-op and rejects changed content for a published month and rule version. Analysts and managers work the cases in the review application. Change data capture copies the case changes back into the warehouse, which builds the monthly review report. The Tableau dashboards read the analysis tables. The run log records each pipeline name, arguments, status, and start/end timestamps.
+Every layer is built in Oracle: external tables read the source files into ODS, and PL/SQL procedures load the dimensions, the monthly fact table, the per-loan summaries, and the analysis tables. One PL/SQL procedure applies the effective review rule to the monthly facts and publishes loans that newly reached 60+ days delinquent, with their evidence, to the review database in one transaction. The delivery key combines release, reporting month, and rule version; an already published delivery returns its existing number immediately. Analysts and managers work the cases in the review application. Change data capture copies the case changes back into the warehouse, which builds the monthly review report. The Tableau dashboards read the analysis tables. The run log records each pipeline name, arguments, status, and start/end timestamps.
 
 ## Components
 
@@ -32,7 +32,7 @@ Every layer is built in Oracle: external tables read the source files into ODS, 
 | Data quality | Rule results and offending rows are recorded; HARD failures stop the load, invalid loan references and months can be quarantined, warnings are kept. | Done |
 | Data models | Database design complete; model artifacts are being aligned with the installed schema (see Data models). | In progress |
 | Review application | Spring Boot pages for analysts and managers: candidate list with evidence, open, assign, note, close, escalate, reopen, monthly report, password change. Roles are checked against the database on every action; a decision made from an outdated page is refused. | Done |
-| Review candidates | One PL/SQL procedure locks publication, applies the effective review rule, and publishes each new 60+ loan with its origination fields and up to 13 months of history in one transaction. A collection digest rejects changed content for an already published month and rule version. Identical content is published once, and each case reads the single evidence record of its candidate. | Done |
+| Review candidates | One PL/SQL procedure locks publication, applies the effective review rule, and publishes each new 60+ loan with its origination fields and up to 13 months of history in one transaction. A unique release, month, and rule version key makes repeated publication return the existing delivery, and each case reads the single evidence record of its candidate. | Done |
 | Change data capture | Timestamp-based extraction of review changes from OLTP into case fact tables with an overlap window for late commits, a user dimension kept as SCD2, and a monthly review report reconciled against OLTP. | Done |
 | End-to-end test | One script deploys an empty database, loads the four sample years, builds every layer, publishes candidates, walks one case through the web application over HTTP, captures the changes, and checks the monthly review report. | Done |
 | Dashboards | Four Tableau dashboards with eight charts; representative numerators and denominators match independent database queries, and native dashboard images match the checked CSV exports. | Done |
@@ -59,9 +59,9 @@ Each analysis is also split by nine loan attributes such as credit score and loa
 
 ## Data models
 
-The installed database has 41 warehouse tables and 20 review tables (18 permanent and two transaction-local staging tables), including staging and operational tables. The application and test accounts own no tables. Installation scripts also deploy views, procedures, triggers, grants, and seed data.
+The installed database has 41 warehouse tables and 18 review tables, including staging and operational tables. The application and test accounts own no tables. Installation scripts also deploy views, procedures, triggers, grants, and seed data.
 
-The table DDL in `docs/model/` matches the installed schema. The eight enterprise, logical, and relational diagram images need to be refreshed in Data Modeler. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates. Staging and operational tables have separate relational views.
+The table DDL in `docs/model/` matches the installed schema. The eight enterprise, logical, and relational diagram images need to be refreshed in Data Modeler. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates. Operational tables have a separate relational view.
 
 Review application (OLTP):
 

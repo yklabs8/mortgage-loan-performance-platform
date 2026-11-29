@@ -95,7 +95,7 @@ class CandidatePublicationTest(unittest.TestCase):
     def ledger(self):
         with connection() as conn, conn.cursor() as cur:
             cur.execute(
-                "select delivery_id,status,set_sha256,error_message from review_candidate_delivery where source_release_id='R47' and reporting_month=:m",
+                "select delivery_id,status,error_message from review_candidate_delivery where source_release_id='R47' and reporting_month=:m",
                 m=MONTH,
             )
             return cur.fetchall()
@@ -109,7 +109,6 @@ class CandidatePublicationTest(unittest.TestCase):
         self.assertGreater(len(state[2]), len(self.loans))
         self.assertEqual(len(self.ledger()), 1)
         self.assertEqual(self.ledger()[0][1], "PUBLISHED")
-        self.assertEqual(len(self.ledger()[0][2]), 64)
 
     def test_identical_publication_returns_without_writes(self):
         publish()
@@ -118,62 +117,16 @@ class CandidatePublicationTest(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.ledger(), ledger)
 
-    def test_transaction_stages_clear_and_digest_is_locale_independent(self):
-        with connection() as conn, conn.cursor() as cur:
-            cur.callproc("candidate_publish.publish_month", ["R47", MONTH])
-            first = self.ledger()
-            for table in ("review_candidate_stage", "review_evidence_month_stage"):
-                cur.execute(f"select count(*) from {table}")
-                self.assertEqual(cur.fetchone()[0], 0)
-            cur.execute("alter session set nls_numeric_characters=',.'")
-            cur.callproc("candidate_publish.publish_month", ["R47", MONTH])
-            self.assertEqual(self.ledger(), first)
-            for table in ("review_candidate_stage", "review_evidence_month_stage"):
-                cur.execute(f"select count(*) from {table}")
-                self.assertEqual(cur.fetchone()[0], 0)
-
-    def test_changed_fact_rejected_and_restored(self):
-        publish()
-        before, ledger = self.snapshot(), self.ledger()
-        with connection("loan_dw") as conn, conn.cursor() as cur:
-            cur.execute(
-                "select current_actual_upb from dwd_loan_monthly_perf where release_id='R47' and monthly_reporting_period=:m and loan_identifier=:l",
-                m=MONTH,
-                l=self.loans[0],
-            )
-            original = cur.fetchone()[0]
-            try:
-                cur.execute(
-                    "update dwd_loan_monthly_perf set current_actual_upb=coalesce(current_actual_upb,0)+1 where release_id='R47' and monthly_reporting_period=:m and loan_identifier=:l",
-                    m=MONTH,
-                    l=self.loans[0],
-                )
-                self.assertEqual(cur.rowcount, 1)
-                conn.commit()
-                with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20603"):
-                    publish()
-                self.assertEqual(self.snapshot(), before)
-                self.assertEqual(self.ledger(), ledger)
-            finally:
-                cur.execute(
-                    "update dwd_loan_monthly_perf set current_actual_upb=:u where release_id='R47' and monthly_reporting_period=:m and loan_identifier=:l",
-                    u=original,
-                    m=MONTH,
-                    l=self.loans[0],
-                )
-                conn.commit()
-
     def test_insert_failure_rolls_back_and_records_failed(self):
         # An existing immutable evidence row causes a real unique-key failure.
         # Use the last selected loan so the procedure must roll back earlier inserts too.
         with connection() as conn, conn.cursor() as cur:
             cur.execute(
                 """insert into review_candidate_delivery
-                (source_release_id,reporting_month,rule_version_id,set_sha256,status)
-                values ('R99',:m,:r,:sha,'PUBLISHED') returning delivery_id into :d""",
+                (source_release_id,reporting_month,rule_version_id,status)
+                values ('R99',:m,:r,'PUBLISHED') returning delivery_id into :d""",
                 m=MONTH,
                 r=self.rule,
-                sha="0" * 64,
                 d=(delivery := cur.var(int)),
             )
             cur.execute(
@@ -203,7 +156,7 @@ class CandidatePublicationTest(unittest.TestCase):
         rows = self.ledger()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][1], "FAILED")
-        self.assertIn("ORA-00001", rows[0][3])
+        self.assertIn("ORA-00001", rows[0][2])
         failed_id = rows[0][0]
         with connection() as conn, conn.cursor() as cur:
             cur.execute(
@@ -222,6 +175,15 @@ class CandidatePublicationTest(unittest.TestCase):
         publish()
         self.assertEqual(self.ledger()[0][0], failed_id)
         self.assertEqual(self.ledger()[0][1], "PUBLISHED")
+
+    def test_invalid_input_is_rejected(self):
+        with connection() as conn, conn.cursor() as cur:
+            for month in (None, date(2009, 7, 2)):
+                with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20601"):
+                    cur.callproc("candidate_publish.publish_month", ["R47", month])
+            with self.assertRaisesRegex(oracledb.DatabaseError, "ORA-20602"):
+                cur.callproc("candidate_publish.publish_month", ["R99", MONTH])
+        self.assertEqual(self.snapshot(), [[], [], []])
 
     def test_two_sessions_publish_one_collection(self):
         ready = threading.Barrier(3)

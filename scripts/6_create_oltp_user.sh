@@ -51,7 +51,6 @@ begin
    execute immediate 'alter user $oltp_user quota 0 on USERS';
 end;
 /
-grant execute on sys.dbms_crypto to loan_oltp;
 exit
 SQL
 echo "$oltp_user  is ready; tables, package, and cross-schema grants are not deployed"

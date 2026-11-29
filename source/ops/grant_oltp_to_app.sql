@@ -10,7 +10,7 @@ grant select on user_role to loan_app;
 grant select on review_rule to loan_app;
 grant select on review_rule_version to loan_app;
 grant select on review_candidate to loan_app;
--- Evidence is read-only; delivery registrations and stage tables are not granted.
+-- Evidence is read-only; delivery registrations are not granted.
 grant select on review_evidence to loan_app;
 grant select on review_evidence_month to loan_app;
 grant select on risk_review_case to loan_app;

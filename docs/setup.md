@@ -90,7 +90,7 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
 
    The warehouse loader validates and exchanges the release fact partition before recomputing summaries. If summary processing fails after exchange, the detail is already new: investigate and rerun.
 
-9. Select and publish review candidates with one PL/SQL procedure. `candidate_publish.publish_month` locks publication, applies the review rule effective for the reporting month, and selects loans that are 60+ days delinquent this month and were not last month. The procedure stages candidates with evidence and monthly history in two transaction-local temporary tables, computes one SHA-256 digest from their ordered, length-prefixed values, then inserts the candidates, their origination fields, and up to 13 months of history in one transaction. The delivery ledger assigns an identity number, with a unique key on release, month, and rule version. Repeating identical content returns immediately; changed content for an already published collection is rejected. Failures roll back business writes and record `FAILED` separately. Choose a month represented in the fact table.
+9. Select and publish review candidates with one PL/SQL procedure. `candidate_publish.publish_month` locks publication, applies the review rule effective for the reporting month, and selects loans that are 60+ days delinquent this month and were not last month. The procedure checks the delivery ledger by its unique release, month, and rule version key. An already PUBLISHED delivery returns its identity number immediately. A new or FAILED delivery inserts candidates, their origination fields, and up to 13 months of history directly from the warehouse in one transaction, then marks the delivery PUBLISHED and commits. Failures roll back business writes and record FAILED separately. Choose a month represented in the fact table.
 
     ```bash
     MONTH=2009-06-01
@@ -98,7 +98,7 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
     ORACLE_USER=loan_oltp scripts/run_sql.sh source/oltp/run_candidate_publish.sql "release_id=$RELEASE" "reporting_month=${MONTH//-/}"
     ```
 
-    Warehouse and review accounts use dedicated tablespaces capped at 8 GiB and 1 GiB, respectively. Database monitoring owns capacity alerts; this project does not implement them. Temporary publication rows use Oracle temporary storage and are cleared on commit.
+    Warehouse and review accounts use dedicated tablespaces capped at 8 GiB and 1 GiB, respectively. Database monitoring owns capacity alerts; this project does not implement them.
 
     With the four sample years of R47 and June 2009, 466 candidates are published (from the 2006 and 2007 vintages; the later two had not yet been originated).
 
