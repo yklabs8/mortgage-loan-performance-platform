@@ -61,7 +61,7 @@ Each analysis is also split by nine loan attributes such as credit score and loa
 
 The installed database has 41 warehouse tables and 18 review tables, including staging and operational tables. The application and test accounts own no tables. Installation scripts also deploy views, procedures, triggers, grants, and seed data.
 
-The table DDL in `docs/model/` matches the installed schema. The eight enterprise, logical, and relational diagram images need to be refreshed in Data Modeler. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates. Operational tables have a separate relational view.
+The logical and relational diagrams in `docs/model/` are exported from SQL Developer Data Modeler. The review diagrams cover all 18 OLTP tables. The warehouse diagrams cover the three detailed fact tables and ten dimensions. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates.
 
 Review application (OLTP):
 
@@ -69,7 +69,6 @@ Review application (OLTP):
 
 ![OLTP relational model](docs/model/oltp_relational.png)
 
-![OLTP staging and operational relational model](docs/model/oltp_relational_operational.png)
 
 Warehouse:
 
@@ -77,7 +76,6 @@ Warehouse:
 
 ![Warehouse relational model](docs/model/dw_relational.png)
 
-![Warehouse staging and operational relational model](docs/model/dw_relational_operational.png)
 
 Vintage delinquency dashboard with quarter curves and the month-36 attribute comparison (Tableau):
 
@@ -119,7 +117,7 @@ app/           Review web application (Spring Boot, Thymeleaf, Spring Security) 
 checks/        Source/detail quality, load gate, CDC reconciliation, invalid-object checks
 test/          Database tests for loaders, review workflow, CDC, report, dimensions, privileges, candidate selection and publication; end-to-end review walk-through
 docs/          Setup steps, metric definitions, source-field map, review design, images
-docs/model/    Enterprise, logical, and relational diagrams and checked table DDL
+docs/model/    Logical and relational diagrams and table DDL
 dashboards/    Tableau workbook with four dashboards and eight charts
 ```
 
