@@ -22,7 +22,6 @@
 
   <properties>
     <java.version>17</java.version>
-    <!-- Passed with -D by scripts/11_run_app.sh when packaging; unknown when mvn is run directly -->
   </properties>
 
   <dependencies>

@@ -66,7 +66,7 @@ def password_from_file(user, target=None):
 
 def save_password(user, password, target=None):
     """Atomically save to the private file without printing the password."""
-    if not re.match(r"[A-Za-z][A-Za-z0-9_]*\Z", user):
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", user):
         raise ValueError("Invalid database user name")
     if not password or any(ch in password for ch in "\r\n\x00"):
         raise ValueError("Invalid password")
