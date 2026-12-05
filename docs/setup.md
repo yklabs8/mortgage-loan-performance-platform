@@ -27,7 +27,7 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
    scripts/1_create_db_user.sh loan_dw
    ```
 
-3. Create the Python environment and deploy the two ODS tables, staging tables, directory grant, external tables, and external loader. Deploy once to a new schema.
+3. Create the Python environment and deploy the two staging tables, their exchange tables, directory grant, external tables, and external loader. Deploy once to a new schema.
 
    ```bash
    python3.11 -m venv .venv
@@ -58,7 +58,7 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
    done
    ```
 
-6. Load both files of every year through Oracle external tables, then gather optimizer statistics. Step 3's `scripts/2_create_ods.sh` creates `/opt/oracle/ext_data`, grants the ODS directory, and deploys the external tables and loader. The `RELEASE` label must match the extracted archive. A successful rerun replaces only that release and filename's partition.
+6. Load both files of every year through Oracle external tables, then gather optimizer statistics. Step 3's `scripts/2_create_ods.sh` creates `/opt/oracle/ext_data`, grants the source-file directory, and deploys the external tables and loader. The `RELEASE` label must match the extracted archive. A successful rerun replaces only that release and filename's partition.
 
    ```bash
    for YEAR in $YEARS; do
@@ -79,7 +79,7 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
    scripts/5_create_schema.sh
    ```
 
-8. Check the loaded ODS release, then load the warehouse. HARD failures stop processing. Invalid loan references and invalid months may be excluded only after full row-level quarantine has been recorded. A later successful source reload invalidates the prior gate, so rerun `dq_ods.sql` after reloading.
+8. Check the loaded staging release, then load the warehouse. HARD failures stop processing. Invalid loan references and invalid months may be excluded only after full row-level quarantine has been recorded. A later successful source reload invalidates the prior gate, so rerun `dq_ods.sql` after reloading.
 
    ```bash
    scripts/run_sql.sh checks/dq_ods.sql "release_id=$RELEASE"
@@ -157,7 +157,7 @@ scripts/run_sql.sh source/dwd/run_cdc_review.sql
 .venv/bin/python python/check_app_privileges.py
 ```
 
-Python tests cover ODS loading and exchange, candidate selection, transaction rollback, repeated publication, and concurrent publication.
+Python tests cover staging loads and partition exchange, candidate selection, transaction rollback, repeated publication, and concurrent publication.
 
 ```bash
 .venv/bin/python -m unittest discover -s test -p "test_*.py"
@@ -220,4 +220,4 @@ scripts/run_sql.sh test/test_review_reopen_duration.sql
 ORACLE_USER=loan_test scripts/run_sql.sh test/test_review_dq011_bypass.sql
 ```
 
-`test_review_cdc.sql` proves the late-commit case: with no overlap window a change committed after its timestamp was passed is missed, and with the 10-minute window it is caught. `check_app_privileges.py` creates its own candidate, runs `test_app_user_privileges.sql` logged in as the web account, and cleans up; the SQL test proves it cannot drop or create tables, delete cases, change other columns, or read ODS, underlying analysis tables, or quality results.
+`test_review_cdc.sql` proves the late-commit case: with no overlap window a change committed after its timestamp was passed is missed, and with the 10-minute window it is caught. `check_app_privileges.py` creates its own candidate, runs `test_app_user_privileges.sql` logged in as the web account, and cleans up; the SQL test proves it cannot drop or create tables, delete cases, change other columns, or read the staging tables, underlying aggregate tables, or quality results.

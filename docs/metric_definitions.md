@@ -36,7 +36,7 @@ For origination quarter `q` and month `m`, the rate is `cum_dlq60_loans / eligib
 
 The rate, denominator, first-event treatment, and cutoff rule are internal analysis definitions. Results are stored in `ads_vintage_dlq60_curve`, one row per release, origination quarter, and MOB.
 
-The observable denominator avoids counting younger loans that could not yet contribute an event at later MOBs. An all-loans denominator would understate later-month rates for recent vintages. At the end of a quarter's curve, the remaining eligible loans may still differ from the original group. For a chart, the platform includes points only while `eligible_loans >= 0.95 * cohort_loans`; the ADS table retains all calculated months. The 95% display threshold is an internal analysis definition. The Tableau chart that applies this threshold is `img/dlq60_curve.png`.
+The observable denominator avoids counting younger loans that could not yet contribute an event at later MOBs. An all-loans denominator would understate later-month rates for recent vintages. At the end of a quarter's curve, the remaining eligible loans may still differ from the original group. For a chart, the platform includes points only while `eligible_loans >= 0.95 * cohort_loans`; the aggregate table retains all calculated months. The 95% display threshold is an internal analysis definition. The Tableau chart that applies this threshold is `img/dlq60_curve.png`.
 
 ### Why the denominator counts only observable loans
 
@@ -54,7 +54,7 @@ With an observable denominator, the tail of a yearly curve can change compositio
 | 2010Q4 | 13,372 | 3.56% |
 | 2011Q1 | 8,285 | 3.81% |
 
-After month 184, a yearly view retained only loans from the first two quarters; its rate jumped from 4.3% to 5.2% and later fell. That jump reflects a changing group, not necessarily more delinquency. Grouping by origination quarter makes the group more consistent. For display, keep only months where the denominator remains at least 95% of the quarter's original loans; the ADS table retains every month. This display threshold is an internal analysis definition.
+After month 184, a yearly view retained only loans from the first two quarters; its rate jumped from 4.3% to 5.2% and later fell. That jump reflects a changing group, not necessarily more delinquency. Grouping by origination quarter makes the group more consistent. For display, keep only months where the denominator remains at least 95% of the quarter's original loans; the aggregate table retains every month. This display threshold is an internal analysis definition.
 
 Annual figures sum the quarterly numerators and denominators; for example, month 12 of the 2010 vintage is 177 / 50,000. In the warehouse sample, each origination quarter contains 12,500 loans.
 

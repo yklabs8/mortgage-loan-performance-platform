@@ -1,18 +1,18 @@
 # Data Dictionary: Source Fields Used
 
-This dictionary covers the 14 Freddie Mac source fields that the current analyses, segmentation, and review rules depend on, plus two columns added by the ODS layer and two derived fields. All other source fields are loaded unchanged but are not interpreted here.
+This dictionary covers the 14 Freddie Mac source fields that the current analyses, segmentation, and review rules depend on, plus two columns added by the staging layer and two derived fields. All other source fields are loaded unchanged but are not interpreted here.
 
 **Sources** (page numbers are PDF page numbers, which match the printed page footers):
 
 - Release 47 (July 2026): *Single-Family Loan-Level Dataset General User Guide*, Release 47, July 2026 ("UG"), and *File Layout July 2026* for positions, types, and lengths.
 
-**Reading the type column**: the official type and maximum length come from the File Layout. The ODS stores every field as `varchar2` text of that length without conversion. The arrow shows the converted type in the warehouse dimension or fact table.
+**Reading the type column**: the official type and maximum length come from the File Layout. The staging tables store every field as `varchar2` text of that length without conversion. The arrow shows the converted type in the warehouse dimension or fact table.
 
 
 ## 1. Origination data file (one row per loan)
 
 
-| Pos. | Official name | ODS column (`ods_orig`) | Type, length → warehouse | Meaning | Values | Page (UG) | Used for |
+| Pos. | Official name | Staging column (`ods_orig`) | Type, length → warehouse | Meaning | Values | Page (UG) | Used for |
 |---|---|---|---|---|---|---|---|
 | 1 | Classic FICO® | `classic_fico` | Numeric 4 → number(4) | Borrower credit score at origination | 300–850; `9999` = Not Available (also used for values < 300 or > 850) | p.4 | Credit-score segments |
 | 2 | First Payment Date | `first_payment_date` | Date 6 (YYYYMM) → date | Month of the first scheduled payment | YYYYMM | p.4 | Months on book; denominator of the cumulative 60+ curve |
@@ -26,7 +26,7 @@ This dictionary covers the 14 Freddie Mac source fields that the current analyse
 ## 2. Monthly performance data file (one row per loan per month)
 
 
-| Pos. | Official name | ODS column (`ods_perf`) | Type, length → warehouse | Meaning | Values | Page (UG) | Used for |
+| Pos. | Official name | Staging column (`ods_perf`) | Type, length → warehouse | Meaning | Values | Page (UG) | Used for |
 |---|---|---|---|---|---|---|---|
 | 1 | Loan Identifier | `loan_identifier` | Alpha Numeric 12 → varchar2(12) | Same loan ID, links monthly rows to origination data | As above | p.10 | Business key of the monthly fact table |
 | 2 | Period | `monthly_reporting_period` | Date 6 (YYYYMM) → date | Month the row describes | YYYYMM | p.10 | Business key; months on book; join to the date dimension |
@@ -40,8 +40,8 @@ This dictionary covers the 14 Freddie Mac source fields that the current analyse
 
 | Name | Where | Meaning | Source |
 |---|---|---|---|
-| `release_id` | Every ODS, dimension, and fact table | Which publication the data came from (e.g. `R47`); supplied when loading | Internal convention (not an official rule); the dataset is periodically corrected and republished (UG p.2) |
-| `source_file` | Every ODS table | Source file each row came from | Internal convention (not an official rule), for traceability |
+| `release_id` | Every staging, dimension, and fact table | Which publication the data came from (e.g. `R47`); supplied when loading | Internal convention (not an official rule); the dataset is periodically corrected and republished (UG p.2) |
+| `source_file` | Every staging table | Source file each row came from | Internal convention (not an official rule), for traceability |
 | `origination_year` | Loan dimension | Characters 2–3 of the loan ID; `99` → 1999, otherwise 20YY | UG p.7–8 ("YYQn = origination year and quarter"); loans start in 1999 (UG p.2); the century mapping is an internal convention |
 | `origination_quarter` | Loan dimension | Character 5 of the loan ID | As above |
 
