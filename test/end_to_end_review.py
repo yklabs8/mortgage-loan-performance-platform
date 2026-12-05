@@ -133,7 +133,23 @@ def main(base, month):
     return case_id
 
 
+def verify_report(base):
+    passwords = dict(
+        line.split()
+        for line in (ROOT / "app/demo-users.local.txt").read_text().splitlines()
+        if line and not line.startswith("#")
+    )
+    analyst = Browser(base, "analyst_demo", passwords["analyst_demo"])
+    page = analyst.get("/reports")
+    if not re.search(r'<span class="status CLOSED"[^>]*>\s*Closed\s*</span>', page):
+        raise AssertionError("The monthly report page does not show a closed case")
+    print("The monthly report shows a closed case over HTTP.")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) == 4 and sys.argv[3] == "report":
+        verify_report(sys.argv[1])
+    elif len(sys.argv) == 3:
+        main(sys.argv[1], sys.argv[2])
+    else:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])

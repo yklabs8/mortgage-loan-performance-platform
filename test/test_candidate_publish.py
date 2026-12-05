@@ -16,7 +16,7 @@ from db import password
 MONTH = date(2009, 7, 1)
 
 
-def connection(user="loan_oltp"):
+def connection(user="loan_dw"):
     if settings()[0] != "E2E":
         raise RuntimeError("Publication tests require LOAN_DW_TARGET=E2E")
     return oracledb.connect(user=user, password=password(user), dsn=settings()[2])
@@ -43,8 +43,8 @@ class CandidatePublicationTest(unittest.TestCase):
             )
             self.rule, threshold = cur.fetchone()
             cur.execute(
-                """select t.loan_identifier from loan_dw.dwd_loan_monthly_perf t
-                left join loan_dw.dwd_loan_monthly_perf p on p.release_id=t.release_id
+                """select t.loan_identifier from dwd_loan_monthly_perf t
+                left join dwd_loan_monthly_perf p on p.release_id=t.release_id
                 and p.loan_identifier=t.loan_identifier and p.data_source=t.data_source
                 and p.monthly_reporting_period=add_months(t.monthly_reporting_period,-1)
                 where t.release_id='R47' and t.monthly_reporting_period=:m
@@ -62,7 +62,7 @@ class CandidatePublicationTest(unittest.TestCase):
         with connection() as conn, conn.cursor() as cur:
             cur.execute(
                 """delete from review_evidence_month where evidence_id in
-                (select e.evidence_id from review_evidence e join review_candidate c
+                (select e.evidence_id from review_evidence e join pub_review_candidate c
                 on c.candidate_id=e.candidate_id where c.source_release_id='R47' and c.reporting_month=:m)""",
                 m=MONTH,
             )
@@ -71,7 +71,7 @@ class CandidatePublicationTest(unittest.TestCase):
                 m=MONTH,
             )
             cur.execute(
-                "delete from review_candidate where source_release_id='R47' and reporting_month=:m",
+                "delete from pub_review_candidate where source_release_id='R47' and reporting_month=:m",
                 m=MONTH,
             )
             cur.execute(
@@ -84,7 +84,7 @@ class CandidatePublicationTest(unittest.TestCase):
         with connection() as conn, conn.cursor() as cur:
             result = []
             for sql in [
-                "select candidate_id,loan_identifier,candidate_source from review_candidate where source_release_id='R47' and reporting_month=:m order by candidate_id",
+                "select candidate_id,loan_identifier,candidate_source from pub_review_candidate where source_release_id='R47' and reporting_month=:m order by candidate_id",
                 "select evidence_id,candidate_id,delivery_id,current_actual_upb from review_evidence where source_release_id='R47' and reporting_month=:m order by evidence_id",
                 "select m.evidence_id,m.monthly_reporting_period,m.current_actual_upb from review_evidence_month m join review_evidence e on e.evidence_id=m.evidence_id where e.source_release_id='R47' and e.reporting_month=:m order by m.evidence_id,m.monthly_reporting_period",
             ]:
@@ -130,7 +130,7 @@ class CandidatePublicationTest(unittest.TestCase):
                 d=(delivery := cur.var(int)),
             )
             cur.execute(
-                """insert into review_candidate
+                """insert into pub_review_candidate
                 (rule_version_id,data_source,loan_identifier,reporting_month,delinquency_status,source_release_id)
                 values (:r,'FRE',:l,:m,'02','R47') returning candidate_id into :c""",
                 r=self.rule,
@@ -164,7 +164,7 @@ class CandidatePublicationTest(unittest.TestCase):
                 m=MONTH,
             )
             cur.execute(
-                "delete from review_candidate where source_release_id='R47' and reporting_month=:m",
+                "delete from pub_review_candidate where source_release_id='R47' and reporting_month=:m",
                 m=MONTH,
             )
             cur.execute(

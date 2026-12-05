@@ -1,117 +1,80 @@
 #!/usr/bin/env bash
-# Name: 5_create_schema.sh
-# Purpose: create the review accounts and every warehouse, review (OLTP), change-capture object on a fresh database, in dependency order:
-#          1. Create loan_oltp and, on E2E only, loan_test (scripts 6 and 7) and the login-only web account loan_app
-#          2. Deploy the objects below, each as its owner
-#          3. Grant the cross-account reads
-#          4. Grant the least-privilege web and Tableau accounts (scripts 8 and 12)
-# Usage: scripts/5_create_schema.sh
-# Requires: ODS objects created (2_create_ods.sh); passwords for loan_oltp, loan_app, and loan_bi (also loan_test on E2E) saved with python/password_store.py set
-# Note: run once on a new development database; it does not upgrade an existing installation
-set -euo pipefail  # stop immediately if any step fails
+# Deploy the data warehouse schema on a fresh E2E database after creating ODS.
+set -euo pipefail
 
-cd "$(dirname "$0")/.."  # repository root
-container=$(.venv/bin/python python/database_target.py container)  # container name
-
-scripts/6_create_oltp_user.sh
-if [ "${LOAN_DW_TARGET:-}" = "E2E" ]; then
-  scripts/7_create_test_user.sh
-fi
-pw=$(.venv/bin/python python/password_store.py loan_app)  # web account password from the private file
-docker exec -i "$container" sqlplus -s / as sysdba <<SQL
-whenever sqlerror exit sql.sqlcode
-alter session set container = FREEPDB1;
-declare
-   l_count pls_integer;
-begin
-   select count(*) into l_count from dba_users where username = 'LOAN_APP';
-   if l_count = 0 then
-      execute immediate 'create user loan_app identified by "$pw"';
-   end if;
-   execute immediate 'grant create session to loan_app';
-end;
-/
-exit
-SQL
+cd "$(dirname "$0")/.."
+export LOAN_DW_TARGET=E2E ORACLE_USER=loan_dw
+scripts/7_create_test_user.sh
+scripts/setup_exchange.sh
+scripts/run_sql.sh source/exchange/cdc_replicas.sql
+scripts/run_sql.sh source/exchange/publication_candidates.sql
+scripts/run_sql.sh source/oltp/candidate_delivery.sql
+scripts/run_sql.sh source/exchange/warehouse_evidence_fk.sql
 
 steps=(
-  "loan_dw source/dq/dq_check_result.sql"
-  "loan_dw source/dq/dq_issue.sql"
-  "loan_dw source/dq/dq_ods_ready.sql"
-  "loan_dw source/dim/dim_date.sql"
-  "loan_dw source/dim/dim_geography.sql"
-  "loan_dw source/dim/dim_servicer.sql"
-  "loan_dw source/dim/dim_delinquency_status.sql"
-  "loan_dw source/dim/dim_zero_balance_code.sql"
-  "loan_dw source/dim/dim_loan.sql"
-  "loan_dw source/dim/dim_case_status.sql"
-  "loan_dw source/dim/dim_review_rule.sql"
-  "loan_dw source/dim/dim_review_user.sql"
-  "loan_dw source/dwd/dwd_loan_monthly_perf.sql"
-  "loan_dw source/dwd/dwd_loan_monthly_perf_stage.sql"
-  "loan_dw source/dwd/dwd_review_case.sql"
-  "loan_dw source/dwd/dwd_review_case_event.sql"
-  "loan_dw source/dwd/etl_cdc_tables.sql"
-  "loan_dw source/dwd/etl_user_event_watermark.sql"
-  "loan_dw source/dws/dws_perf_loan_td.sql"
-  "loan_dw source/dws/dws_mod_loan_td.sql"
-  "loan_dw source/ads/ads_vintage_dlq60_curve.sql"
-  "loan_dw source/ads/ads_dlq_transition_monthly.sql"
-  "loan_dw source/ads/ads_modification_outcome.sql"
-  "loan_dw source/ads/ads_review_case_monthly.sql"
-  "loan_dw source/ads/ads_vintage_dlq60_segment.sql"
-  "loan_dw source/ads/ads_modification_segment.sql"
-  "loan_dw source/ads/ads_cure_redefault_segment.sql"
-  "loan_dw source/ads/ads_final_outcome_segment.sql"
-  "loan_dw source/ops/etl_run_tables.sql"
-  "loan_oltp source/oltp/oltp_tables.sql"
-  "loan_oltp source/oltp/oltp_triggers.sql"
-  "loan_oltp source/oltp/oltp_seed.sql"
-  "loan_oltp source/oltp/candidate_delivery.sql"
-  "loan_oltp source/ops/grant_oltp_to_dw.sql"
-  "loan_dw source/ops/grant_dw_to_oltp.sql"
-  "loan_oltp source/oltp/dlq_status.sql"
-  "loan_oltp source/oltp/candidate_publish.sql"
-  "loan_dw source/dim/load_dim_date.sql"
-  "loan_dw source/dim/load_dim_delinquency_status.sql"
-  "loan_dw source/dim/load_dim_geography.sql"
-  "loan_dw source/dim/load_dim_loan.sql"
-  "loan_dw source/dim/load_dim_review_rule.sql"
-  "loan_dw source/dim/load_dim_review_user.sql"
-  "loan_dw source/dim/load_dim_servicer.sql"
-  "loan_dw source/dim/load_dim_zero_balance_code.sql"
-  "loan_dw source/dim/v_loan_segment.sql"
-  "loan_dw source/dwd/cdc_review.sql"
-  "loan_dw source/dwd/gather_dw_stats.sql"
-  "loan_dw source/dwd/load_dw_release.sql"
-  "loan_dw source/dwd/load_dwd_loan_monthly_perf.sql"
-  "loan_dw source/dws/load_dws_mod_loan_td.sql"
-  "loan_dw source/dws/load_dws_perf_loan_td.sql"
-  "loan_dw source/ads/load_ads_cure_redefault_segment.sql"
-  "loan_dw source/ads/load_ads_dlq_transition_monthly.sql"
-  "loan_dw source/ads/load_ads_final_outcome_segment.sql"
-  "loan_dw source/ads/load_ads_modification_outcome.sql"
-  "loan_dw source/ads/load_ads_modification_segment.sql"
-  "loan_dw source/ads/load_ads_review_case_monthly.sql"
-  "loan_dw source/ads/load_ads_vintage_dlq60_curve.sql"
-  "loan_dw source/ads/load_ads_vintage_dlq60_segment.sql"
-  "loan_dw source/rpt/rpt_views.sql"
+  "source/oltp/dlq_status.sql"
+  "source/dq/dq_check_result.sql"
+  "source/dq/dq_issue.sql"
+  "source/dq/dq_ods_ready.sql"
+  "source/dim/dim_date.sql"
+  "source/dim/dim_geography.sql"
+  "source/dim/dim_servicer.sql"
+  "source/dim/dim_delinquency_status.sql"
+  "source/dim/dim_zero_balance_code.sql"
+  "source/dim/dim_loan.sql"
+  "source/dim/dim_case_status.sql"
+  "source/dim/dim_review_rule.sql"
+  "source/dim/dim_review_user.sql"
+  "source/dwd/dwd_loan_monthly_perf.sql"
+  "source/dwd/dwd_loan_monthly_perf_stage.sql"
+  "source/dwd/dwd_review_case.sql"
+  "source/dwd/dwd_review_case_event.sql"
+  "source/dwd/etl_cdc_tables.sql"
+  "source/dwd/etl_user_event_watermark.sql"
+  "source/dws/dws_perf_loan_td.sql"
+  "source/dws/dws_mod_loan_td.sql"
+  "source/ads/ads_vintage_dlq60_curve.sql"
+  "source/ads/ads_dlq_transition_monthly.sql"
+  "source/ads/ads_modification_outcome.sql"
+  "source/ads/ads_review_case_monthly.sql"
+  "source/ads/ads_vintage_dlq60_segment.sql"
+  "source/ads/ads_modification_segment.sql"
+  "source/ads/ads_cure_redefault_segment.sql"
+  "source/ads/ads_final_outcome_segment.sql"
+  "source/ops/etl_run_tables.sql"
+  "source/dim/load_dim_date.sql"
+  "source/dim/load_dim_delinquency_status.sql"
+  "source/dim/load_dim_geography.sql"
+  "source/dim/load_dim_loan.sql"
+  "source/dim/load_dim_review_rule.sql"
+  "source/dim/load_dim_review_user.sql"
+  "source/dim/load_dim_servicer.sql"
+  "source/dim/load_dim_zero_balance_code.sql"
+  "source/dim/v_loan_segment.sql"
+  "source/dwd/cdc_review.sql"
+  "source/dwd/gather_dw_stats.sql"
+  "source/dwd/load_dw_release.sql"
+  "source/dwd/load_dwd_loan_monthly_perf.sql"
+  "source/dws/load_dws_mod_loan_td.sql"
+  "source/dws/load_dws_perf_loan_td.sql"
+  "source/ads/load_ads_cure_redefault_segment.sql"
+  "source/ads/load_ads_dlq_transition_monthly.sql"
+  "source/ads/load_ads_final_outcome_segment.sql"
+  "source/ads/load_ads_modification_outcome.sql"
+  "source/ads/load_ads_modification_segment.sql"
+  "source/ads/load_ads_review_case_monthly.sql"
+  "source/ads/load_ads_vintage_dlq60_curve.sql"
+  "source/ads/load_ads_vintage_dlq60_segment.sql"
+  "source/rpt/rpt_views.sql"
+  "source/exchange/candidate_publish.sql"
+  "source/exchange/warehouse_exchange.sql"
 )
-if [ "${LOAN_DW_TARGET:-}" = "E2E" ]; then
-  steps+=("loan_dw source/ops/grant_dw_to_test.sql" "loan_oltp source/ops/grant_oltp_to_test.sql")
-fi
-for step in "${steps[@]}"; do  # each entry is "owner file"
-  owner="${step%% *}"
-  file="${step#* }"
-  echo "== $owner $file"
-  ORACLE_USER="$owner" scripts/run_sql.sh "$file" > /dev/null
-done
 
-scripts/8_create_app_user.sh
-scripts/12_create_bi_user.sh
-owners=(loan_dw loan_oltp)
-if [ "${LOAN_DW_TARGET:-}" = "E2E" ]; then owners+=(loan_test); fi
-for owner in "${owners[@]}"; do  # no invalid object may remain
-  ORACLE_USER="$owner" scripts/run_sql.sh checks/check_invalid_objects.sql > /dev/null
+for step in "${steps[@]}"; do
+  echo "== $step"
+  scripts/run_sql.sh "$step" >/dev/null
 done
-echo "Schema created: warehouse, review database, change capture"
+scripts/run_sql.sh source/ops/grant_dw_to_test.sql
+scripts/12_create_bi_user.sh
+scripts/run_sql.sh checks/check_invalid_objects.sql
+echo "Warehouse schema created"

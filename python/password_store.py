@@ -42,8 +42,6 @@ def read_entries(path):
 
 def entry_key(user, target):
     """Database accounts are kept per database; end-to-end entries carry target prefixes."""
-    if target == "DEMO":
-        return user.lower()
     return f"{target.lower()}:{user.lower()}"
 
 
@@ -52,7 +50,7 @@ def password_from_file(user, target=None):
     from database_target import settings
 
     target = settings()[0] if target is None else target.upper()
-    if target not in {"DEMO", "E2E"}:
+    if target not in {"E2E", "E2E_OLTP"}:
         raise ValueError("Invalid database target")
     value = entries.get(entry_key(user, target))
     if value == "":
@@ -87,7 +85,7 @@ def save_password(user, password, target=None):
         from database_target import settings
 
         target = settings()[0]
-    if target not in ("DEMO", "E2E"):
+    if target not in ("E2E", "E2E_OLTP"):
         raise ValueError("Invalid database target")
     entries[entry_key(user, target)] = password
     handle, temp_name = tempfile.mkstemp(prefix=".passwords-", dir=folder)

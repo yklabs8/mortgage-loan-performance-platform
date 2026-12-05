@@ -38,6 +38,5 @@ end;
 /
 exit
 SQL
-scripts/run_sql.sh source/ops/grant_dw_to_app.sql
 ORACLE_USER=loan_oltp scripts/run_sql.sh source/ops/grant_oltp_to_app.sql
 echo "User $app_user is created and granted; scripts/11_run_app.sh starts the application with it"

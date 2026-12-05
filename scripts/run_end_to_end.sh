@@ -21,6 +21,14 @@ shift 2
 [ "$#" -gt 0 ] || { echo "Give at least one origination year" >&2; exit 1; }
 step() { echo "== $(date '+%H:%M:%S') $*"; }
 mkdir -p logs
+exchange() {
+  local flow="$1"
+  local batch
+  shift
+  batch=$(.venv/bin/python scripts/export_exchange.py "$flow" "$@")
+  .venv/bin/python scripts/transfer_exchange.py "$flow" "$batch"
+  .venv/bin/python scripts/import_exchange.py "$flow" "$batch"
+}
 
 step "1. deploy from scratch"
 scripts/0_start_db.sh
@@ -29,6 +37,8 @@ printf '%s\n%s\n' "$pw" "$pw" | scripts/1_create_db_user.sh loan_dw
 unset pw
 scripts/2_create_ods.sh
 scripts/5_create_schema.sh
+LOAN_DW_TARGET=E2E_OLTP scripts/0_start_db.sh
+scripts/create_business_schema.sh
 
 step "2. load ${*} of $release and build the warehouse"
 for year in "$@"; do
@@ -42,9 +52,8 @@ scripts/run_sql.sh checks/dq_ods.sql "release_id=$release"
 scripts/9_load_dw_release.sh "$release"
 
 step "3. select and publish review candidates for $month"
-scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
-ORACLE_USER=loan_oltp scripts/run_sql.sh source/oltp/run_candidate_publish.sql "release_id=$release" "reporting_month=${month//-/}"
-ORACLE_USER=loan_oltp scripts/run_sql.sh source/oltp/run_candidate_publish.sql "release_id=$release" "reporting_month=${month//-/}"
+exchange cdc
+exchange candidate "$release" "$month"
 
 step "4. review one case in the web application"
 scripts/10_set_demo_passwords.sh
@@ -56,12 +65,14 @@ for _ in $(seq 1 120); do
   kill -0 "$app_pid" 2>/dev/null || { echo "The web application stopped; see logs/e2e_app.log" >&2; exit 1; }
   sleep 2
 done
-.venv/bin/python test/end_to_end_review.py http://localhost:8091 "$month"
+LOAN_DW_TARGET=E2E_OLTP .venv/bin/python test/end_to_end_review.py http://localhost:8091 "$month"
 
 step "5. capture review changes and rebuild the monthly review report"
-scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
-scripts/run_sql.sh source/dwd/run_cdc_review.sql
+exchange cdc
+exchange monthly
 scripts/run_sql.sh checks/dq_review_cdc.sql
 scripts/run_sql.sh test/e2e_review_report.sql
+
+LOAN_DW_TARGET=E2E_OLTP .venv/bin/python test/end_to_end_review.py http://localhost:8091 "$month" report
 
 step "End-to-end test passed"

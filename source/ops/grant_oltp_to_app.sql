@@ -34,3 +34,6 @@ grant update (
 ) on app_user to loan_app;
 grant select on risk_review_case_seq to loan_app;
 grant select on case_status_transition to loan_app;
+
+grant select on rpt_review_case_monthly to loan_app;
+grant select on rpt_review_data_until to loan_app;

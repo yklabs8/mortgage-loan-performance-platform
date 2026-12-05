@@ -16,10 +16,10 @@ set -euo pipefail  # stop immediately if any step fails
 
 cd "$(dirname "$0")/../app"
 mode="${1:-run}"  # run / test
+export LOAN_DW_TARGET=E2E_OLTP
 LOAN_DW_DB_SCHEMA=LOAN_OLTP
 case "$mode" in
   test)
-    export LOAN_DW_TARGET=E2E
     LOAN_DW_DB_USER="loan_test" ;;  # cross-schema rollback test account
   run) LOAN_DW_DB_USER="loan_app" ;;  # the web application uses only the least-privilege account
   *) echo "Usage: $0 [run|test]" >&2; exit 1 ;;
@@ -27,7 +27,7 @@ esac
 LOAN_DW_DB_DSN=$(../.venv/bin/python ../python/database_target.py dsn)
 export LOAN_DW_DB_DSN
 if [ "$mode" = "test" ]; then
-  ../.venv/bin/python -c "import sys; sys.path.insert(0, '../python'); from db import connect_test_database; connect_test_database().close()"
+  ORACLE_USER=loan_test ../.venv/bin/python -c "import sys; sys.path.insert(0, '../python'); from db import connect_test_database; connect_test_database().close()"
 fi
 LOAN_DW_DB_PASSWORD=$(../.venv/bin/python ../python/password_store.py "$LOAN_DW_DB_USER")
 export LOAN_DW_DB_USER LOAN_DW_DB_PASSWORD LOAN_DW_DB_SCHEMA

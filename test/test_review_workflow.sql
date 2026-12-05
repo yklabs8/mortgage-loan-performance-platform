@@ -2,7 +2,7 @@
 -- Purpose: utPLSQL tests of the risk review system: candidate selection, delinquency levels, and no duplicates on rerun.
 --          The four write operations with their workflow, role, and status rules are tested in Java (ReviewServiceTest / ReviewWebTest).
 --          Everything is rolled back at the end, leaving no test data in the database
--- Usage: ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_review_workflow.sql; then run the utPLSQL suite
+-- Usage: scripts/run_sql.sh test/test_review_workflow.sql; then run the utPLSQL suite
 -- Requires: OLTP tables, triggers, reference data, dlq_status, and utPLSQL deployed; the warehouse has dwd_loan_monthly_perf for R47
 -- Called by: run manually
 -- Note: steps expected to fail are caught with when others and their error code checked; this is a test pattern, business code never swallows errors this way
@@ -31,18 +31,18 @@ create or replace package body test_review_workflow as
    begin
       -- The fixed 2010 sample has 108 June 2020 entries; other vintages are outside this fixture.
       select count(*) into l_existing_sample
-      from review_candidate c
+      from pub_review_candidate c
       where
          c.reporting_month = date '2020-06-01'
          and c.rule_version_id = 1 and c.data_source = 'FRE'
          and exists (
-            select 1 from loan_dw.dwd_loan_monthly_perf p
+            select 1 from dwd_loan_monthly_perf p
             where
                p.release_id = 'R47'
                and p.loan_identifier = c.loan_identifier
                and p.monthly_reporting_period = c.reporting_month
                and exists (
-                  select 1 from loan_dw.dim_loan d
+                  select 1 from dim_loan d
                   where
                      d.release_id = p.release_id
                      and d.loan_identifier = p.loan_identifier
@@ -50,7 +50,7 @@ create or replace package body test_review_workflow as
                )
          );
       -- 1. Select candidates: 2020-06 should have some, and a rerun adds none
-      insert into loan_oltp.review_candidate (
+      insert into pub_review_candidate (
          rule_version_id, data_source, loan_identifier, reporting_month
          , delinquency_status, source_release_id, candidate_source
       )
@@ -58,8 +58,8 @@ create or replace package body test_review_workflow as
          select
             v.rule_version_id
             , v.min_delinquency_status
-         from loan_oltp.review_rule_version v
-         inner join loan_oltp.review_rule r on v.rule_id = r.rule_id
+         from review_rule_version v
+         inner join review_rule r on v.rule_id = r.rule_id
          where
             r.rule_code = 'DLQ60_ENTRY' and r.is_active = 'Y'
             and v.effective_from <= date '2020-06-01'
@@ -75,9 +75,9 @@ create or replace package body test_review_workflow as
          , p.current_loan_delinquency_status
          , p.release_id
          , 'TEST' as candidate_source
-      from loan_dw.dwd_loan_monthly_perf p
+      from dwd_loan_monthly_perf p
       cross join rule r
-      left join loan_dw.dwd_loan_monthly_perf prev
+      left join dwd_loan_monthly_perf prev
          on
             p.release_id = prev.release_id
             and p.loan_identifier = prev.loan_identifier
@@ -86,21 +86,21 @@ create or replace package body test_review_workflow as
       where
          p.release_id = 'R47' and p.monthly_reporting_period = date '2020-06-01'
          and exists (
-            select 1 from loan_dw.dim_loan d
+            select 1 from dim_loan d
             where
                d.release_id = p.release_id
                and d.loan_identifier = p.loan_identifier
                and d.origination_year = 2010
          )
-         and loan_oltp.dlq_status.dlq_level(p.current_loan_delinquency_status)
+         and dlq_status.dlq_level(p.current_loan_delinquency_status)
          >= r.min_delinquency_status
          and coalesce(
-            loan_oltp.dlq_status.dlq_level(prev.current_loan_delinquency_status)
+            dlq_status.dlq_level(prev.current_loan_delinquency_status)
             , 0
          )
          < r.min_delinquency_status
          and not exists (
-            select 1 from loan_oltp.review_candidate c
+            select 1 from pub_review_candidate c
             where
                c.rule_version_id = r.rule_version_id
                and c.data_source = p.data_source
@@ -121,7 +121,7 @@ create or replace package body test_review_workflow as
          and dlq_status.dlq_level('XX') is null
          , 'dlq_level: RA -> 99, 03 -> 3, 00 -> 0, XX -> null'
       );
-      insert into loan_oltp.review_candidate (
+      insert into pub_review_candidate (
          rule_version_id, data_source, loan_identifier, reporting_month
          , delinquency_status, source_release_id, candidate_source
       )
@@ -129,8 +129,8 @@ create or replace package body test_review_workflow as
          select
             v.rule_version_id
             , v.min_delinquency_status
-         from loan_oltp.review_rule_version v
-         inner join loan_oltp.review_rule r on v.rule_id = r.rule_id
+         from review_rule_version v
+         inner join review_rule r on v.rule_id = r.rule_id
          where
             r.rule_code = 'DLQ60_ENTRY' and r.is_active = 'Y'
             and v.effective_from <= date '2020-06-01'
@@ -146,9 +146,9 @@ create or replace package body test_review_workflow as
          , p.current_loan_delinquency_status
          , p.release_id
          , 'TEST' as candidate_source
-      from loan_dw.dwd_loan_monthly_perf p
+      from dwd_loan_monthly_perf p
       cross join rule r
-      left join loan_dw.dwd_loan_monthly_perf prev
+      left join dwd_loan_monthly_perf prev
          on
             p.release_id = prev.release_id
             and p.loan_identifier = prev.loan_identifier
@@ -157,21 +157,21 @@ create or replace package body test_review_workflow as
       where
          p.release_id = 'R47' and p.monthly_reporting_period = date '2020-06-01'
          and exists (
-            select 1 from loan_dw.dim_loan d
+            select 1 from dim_loan d
             where
                d.release_id = p.release_id
                and d.loan_identifier = p.loan_identifier
                and d.origination_year = 2010
          )
-         and loan_oltp.dlq_status.dlq_level(p.current_loan_delinquency_status)
+         and dlq_status.dlq_level(p.current_loan_delinquency_status)
          >= r.min_delinquency_status
          and coalesce(
-            loan_oltp.dlq_status.dlq_level(prev.current_loan_delinquency_status)
+            dlq_status.dlq_level(prev.current_loan_delinquency_status)
             , 0
          )
          < r.min_delinquency_status
          and not exists (
-            select 1 from loan_oltp.review_candidate c
+            select 1 from pub_review_candidate c
             where
                c.rule_version_id = r.rule_version_id
                and c.data_source = p.data_source

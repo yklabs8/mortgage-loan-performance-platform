@@ -16,20 +16,20 @@ declare
 begin
    select count(*)
    into l_oltp_cases
-   from loan_oltp.risk_review_case;
+   from risk_review_case;
    select count(*)
    into l_dw_cases
    from dwd_review_case;
    select count(*)
    into l_oltp_events
-   from loan_oltp.case_status_history;
+   from case_status_history;
    select count(*)
    into l_dw_events
    from dwd_review_case_event;
    -- Cases whose current status differs (including cases in OLTP but not in the warehouse)
    select count(*)
    into l_status_diff
-   from loan_oltp.risk_review_case rrc
+   from risk_review_case rrc
    left join dwd_review_case drc
       on rrc.case_id = drc.case_id
    where drc.case_id is null or drc.current_status != rrc.current_status;

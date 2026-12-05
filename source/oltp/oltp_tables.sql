@@ -102,12 +102,16 @@ create table review_candidate (
    , delinquency_status varchar2(3) not null
    , source_release_id varchar2(10) not null
    , created_at timestamp(6) default systimestamp not null
+   , candidate_source varchar2(6) default 'SAMPLE' not null
    , constraint review_candidate_pk primary key (candidate_id)
    , constraint review_candidate_loan_month_uk unique (
       rule_version_id, data_source, loan_identifier, reporting_month
    )
    , constraint review_candidate_data_source_ck check (
       data_source in ('FRE')
+   )
+   , constraint review_candidate_source_ck check (
+      candidate_source in ('SAMPLE', 'DW', 'TEST')
    )
    , constraint rcd_rrv_fk foreign key (rule_version_id)
    references review_rule_version (rule_version_id)
@@ -327,4 +331,8 @@ comment on column review_decision.decided_at is 'Decision time';
 comment on column app_user.failed_login_count is 'Failed login attempts since reset; 0-99, reset to 0 on successful login, password change, or lock activation';
 comment on column app_user.locked_until is 'UTC timestamp until which login is blocked; null means no lock, a past timestamp means the lock expired';
 comment on column app_user.password_changed_at is 'Timestamp of the last password change; null means no password change has been recorded';
+-- noqa: enable=LT05
+
+-- noqa: disable=LT05
+comment on column review_candidate.candidate_source is 'Source: sample candidate, warehouse publication, or test fixture';
 -- noqa: enable=LT05

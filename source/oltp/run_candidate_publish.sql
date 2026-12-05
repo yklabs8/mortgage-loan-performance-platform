@@ -1,4 +1,4 @@
--- Run as loan_oltp; reporting_month is YYYYMMDD.
+-- Run as loan_dw; reporting_month is YYYYMMDD.
 begin
    candidate_publish.publish_month(
       '&release_id'

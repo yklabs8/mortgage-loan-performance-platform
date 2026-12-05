@@ -7,4 +7,4 @@
 # Called by: run manually (before first using the web application; again whenever you want new passwords)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ORACLE_USER=loan_oltp .venv/bin/python python/set_demo_passwords.py app/demo-users.local.txt
+LOAN_DW_TARGET=E2E_OLTP ORACLE_USER=loan_oltp .venv/bin/python python/set_demo_passwords.py app/demo-users.local.txt

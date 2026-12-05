@@ -350,17 +350,17 @@ public class ReviewRepository {
             .list();
     }
 
-    // ---------- Reports (warehouse) ----------
+    // ---------- Reports (business database) ----------
 
     /**
-     * Monthly review report, newest opening month first. The report is recomputed after each incremental extraction (source/dwd/run_cdc_review.sql), so it is not real-time.
+     * Monthly review report, newest opening month first. The report reflects the latest monthly batch received from the warehouse.
      * Reads the read-only report view, never the underlying table.
      */
     public List<ReportRow> reviewReport() {
         return jdbc.sql("""
                 select opened_month, data_source, rule_code, current_status, status_name,
                    case_count, escalated_count, reopened_count, closed_count, avg_days_to_close
-                from loan_dw.rpt_review_case_monthly
+                from rpt_review_case_monthly
                 order by opened_month desc, data_source, rule_code, current_status
                 """)
             .query(ReportRow.class)
@@ -377,11 +377,10 @@ public class ReviewRepository {
                       coalesce(sum(closed_count), 0) as closed_count,
                       case when sum(closed_count) > 0
                          then round(sum(total_days_to_close) / sum(closed_count), 1) end as avg_days_to_close
-                   from loan_dw.rpt_review_case_monthly
+                   from rpt_review_case_monthly
                 ), last_run as (
-                   select cast(max(to_ts) as date) as data_until
-                   from loan_dw.etl_cdc_run
-                   where source_name = 'REVIEW_CASE'
+                   select cast(data_until as date) as data_until
+                   from rpt_review_data_until
                 )
                 select t.case_count, t.escalated_count, t.reopened_count,
                    t.closed_count, t.avg_days_to_close, r.data_until

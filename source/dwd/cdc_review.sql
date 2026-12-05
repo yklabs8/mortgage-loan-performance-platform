@@ -1,5 +1,5 @@
 -- Name: cdc_review.sql
--- Purpose: create the procedure cdc_review, which extracts changes in the OLTP review system into the warehouse by timestamp (timestamp-based CDC).
+-- Purpose: create the procedure cdc_review, which applies imported review records to the warehouse by timestamp.
 --          1. Case statuses and review rules are fully synced; the user dimension appends SCD2 versions by CDC observation time
 --          2. Cases: read cases whose updated_at falls in (lower, upper], recompute their accumulating snapshot, and merge into dwd_review_case
 --          3. Status changes: read history rows whose changed_at falls in the same range and insert only those not yet in dwd_review_case_event
@@ -10,7 +10,7 @@
 --            and the next run, reading from "watermark - 10 minutes", picks it up. The overlap window must be longer than the longest transaction
 --          - Rows in the overlap window are read twice, so writes use merge (by case ID and history ID) and give the same result however often they are read
 --          Deletes: the Java service exposes no case deletion, and foreign keys protect dependent records, so deletes are not captured;
---          if someone deleted rows directly, the reconciliation in checks/dq_review_cdc.sql would notice (OLTP and warehouse case counts differ)
+--          CDC transports row changes and does not transport deletions.
 --          Data is changed only through the review service: assigning, adding a note, and deciding all update the case row (and its updated_at),
 --          so cases only need risk_review_case.updated_at
 --          Does not commit; the caller commits (source/dwd/run_cdc_review.sql), so tests can roll back
@@ -21,7 +21,7 @@
 create or replace procedure cdc_review(
    in_overlap_minutes in number default 10
 ) is
-   l_to timestamp(6) := systimestamp;  -- upper bound: database time when this run starts
+   l_to timestamp(6);  -- source database time recorded by the imported batch
    l_case_from timestamp(6);
    l_event_from timestamp(6);
    l_changed_cases pls_integer;
@@ -79,6 +79,16 @@ begin
       );
    end if;
 
+   select max(data_until) keep (
+      dense_rank last
+      order by batch_id
+   ) into l_to
+   from exchange_import_batch
+   where flow = 'cdc';
+   if l_to is null then
+      raise_application_error(-20045, 'Import a CDC batch first');
+   end if;
+
    -- 1. Full sync of the dimensions (all small)
    load_dim_review_rule;
    merge into dim_case_status t
@@ -87,7 +97,7 @@ begin
          status_code
          , status_name
          , is_terminal
-      from loan_oltp.case_status
+      from case_status
    ) s
       on (t.status_code = s.status_code)
    when matched then
@@ -98,13 +108,13 @@ begin
       insert (status_code, status_name, is_terminal)
       values (s.status_code, s.status_name, s.is_terminal);
 
-   load_dim_review_user(systimestamp);
+   load_dim_review_user(l_to);
 
    -- 2. Cases: recompute the whole snapshot row of each case changed in this range
    l_case_from := lower_bound('REVIEW_CASE');
    select count(*)
    into l_changed_cases
-   from loan_oltp.risk_review_case
+   from risk_review_case
    where updated_at > l_case_from and updated_at <= l_to;
 
    merge into dwd_review_case t
@@ -128,7 +138,7 @@ begin
             , rrc.opened_at
             , rrc.closed_at
             , rrc.updated_at
-         from loan_oltp.risk_review_case rrc
+         from risk_review_case rrc
          cross join win w
          where rrc.updated_at > w.from_ts and rrc.updated_at <= w.to_ts
       )
@@ -145,7 +155,7 @@ begin
                partition by ca.case_id
                order by ca.assigned_at desc, ca.assignment_id desc
             ) as rn
-         from loan_oltp.case_assignment ca
+         from case_assignment ca
          inner join changed ch
             on ca.case_id = ch.case_id
       )
@@ -163,7 +173,7 @@ begin
                when csh.from_status = 'CLOSED' then 'Y' else 'N'
             end) as was_reopened
             , count(*) as status_change_count
-         from loan_oltp.case_status_history csh
+         from case_status_history csh
          inner join changed ch
             on csh.case_id = ch.case_id
          group by csh.case_id
@@ -179,7 +189,7 @@ begin
                partition by rd.case_id
                order by rd.decided_at desc, rd.decision_id desc
             ) as rn
-         from loan_oltp.review_decision rd
+         from review_decision rd
          inner join changed ch
             on rd.case_id = ch.case_id
       )
@@ -188,7 +198,7 @@ begin
          select
             can.case_id
             , count(*) as annotation_count
-         from loan_oltp.case_annotation can
+         from case_annotation can
          inner join changed ch
             on can.case_id = ch.case_id
          group by can.case_id
@@ -223,7 +233,7 @@ begin
          , coalesce(an.annotation_count, 0) as annotation_count
          , ch.updated_at as source_updated_at
       from changed ch
-      inner join loan_oltp.review_candidate rcd
+      inner join review_candidate rcd
          on ch.candidate_id = rcd.candidate_id
       inner join dim_review_rule drr
          on rcd.rule_version_id = drr.rule_version_id
@@ -310,7 +320,7 @@ begin
    l_event_from := lower_bound('REVIEW_CASE_EVENT');
    select count(*)
    into l_event_rows
-   from loan_oltp.case_status_history
+   from case_status_history
    where changed_at > l_event_from and changed_at <= l_to;
 
    merge into dwd_review_case_event t
@@ -330,7 +340,7 @@ begin
          , csh.changed_by_user_id
          , csh.changed_at
          , to_number(to_char(csh.changed_at, 'YYYYMMDD')) as changed_date_key
-      from loan_oltp.case_status_history csh
+      from case_status_history csh
       cross join win w
       where csh.changed_at > w.from_ts and csh.changed_at <= w.to_ts
    ) s
@@ -354,7 +364,7 @@ begin
 
    select count(*)
    into l_event_loaded
-   from loan_oltp.case_status_history h
+   from case_status_history h
    inner join dwd_review_case_event e
       on h.status_event_id = e.status_event_id
    cross join win w

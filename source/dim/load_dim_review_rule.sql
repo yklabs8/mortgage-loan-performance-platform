@@ -35,8 +35,8 @@ begin
       -- The latest version ends 9999-12-31 (see the comment on dim_review_rule.valid_to)
       , date '9999-12-31' as valid_to
       , 'Y' as is_current
-   from loan_oltp.review_rule_version rrv
-   inner join loan_oltp.review_rule rrl
+   from review_rule_version rrv
+   inner join review_rule rrl
       on rrv.rule_id = rrl.rule_id
    where not exists (
       select 1
@@ -71,8 +71,8 @@ begin
                then 'Y'
             else 'N'
          end as is_current
-      from loan_oltp.review_rule_version rrv
-      inner join loan_oltp.review_rule rrl
+      from review_rule_version rrv
+      inner join review_rule rrl
          on rrv.rule_id = rrl.rule_id
    ) s
       on (t.rule_version_id = s.rule_version_id)

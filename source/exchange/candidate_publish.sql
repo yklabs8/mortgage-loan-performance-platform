@@ -98,7 +98,7 @@ create or replace package body candidate_publish is
          dbms_output.put_line('Already published delivery ' || l_delivery);
          return;
       end if;
-      select count(*) into l_rows from loan_dw.dwd_loan_monthly_perf
+      select count(*) into l_rows from dwd_loan_monthly_perf
       where
          release_id = in_release_id
          and monthly_reporting_period = in_reporting_month and rownum = 1;
@@ -116,13 +116,13 @@ create or replace package body candidate_publish is
          set status = 'PREPARING', error_message = null
          where delivery_id = l_delivery;
       end if;
-      update review_candidate c set c.candidate_source = 'DW'
+      update pub_review_candidate c set c.candidate_source = 'DW'
       where
          c.rule_version_id = l_rule_version_id
          and c.reporting_month = in_reporting_month
          and exists (
-            select 1 from loan_dw.dwd_loan_monthly_perf t
-            left join loan_dw.dwd_loan_monthly_perf p
+            select 1 from dwd_loan_monthly_perf t
+            left join dwd_loan_monthly_perf p
                on
                   t.release_id = p.release_id
                   and t.data_source = p.data_source
@@ -141,7 +141,7 @@ create or replace package body candidate_publish is
                )
                < l_min_status  -- noqa: RF02
          );
-      insert into review_candidate (
+      insert into pub_review_candidate (
          rule_version_id, data_source, loan_identifier, reporting_month
          , delinquency_status, source_release_id, candidate_source
       )
@@ -153,7 +153,7 @@ create or replace package body candidate_publish is
             , monthly_reporting_period
             , current_loan_delinquency_status
             , dlq_status.dlq_level(current_loan_delinquency_status) as dlq_level
-         from loan_dw.dwd_loan_monthly_perf
+         from dwd_loan_monthly_perf
          where
             release_id = in_release_id
             and monthly_reporting_period in (
@@ -192,7 +192,7 @@ create or replace package body candidate_publish is
          , 'DW' as candidate_source
       from candidates s
       where not exists (
-         select 1 from review_candidate c
+         select 1 from pub_review_candidate c
          where
             c.rule_version_id = s.rule_version_id
             and c.data_source = s.data_source
@@ -234,7 +234,7 @@ create or replace package body candidate_publish is
             , monthly_reporting_period
             , current_loan_delinquency_status
             , dlq_status.dlq_level(current_loan_delinquency_status) as dlq_level
-         from loan_dw.dwd_loan_monthly_perf
+         from dwd_loan_monthly_perf
          where
             release_id = in_release_id
             and monthly_reporting_period in (
@@ -275,7 +275,7 @@ create or replace package body candidate_publish is
             , p.zero_balance_effective_date
             , p.modification_flag
          from candidates c
-         inner join loan_dw.dwd_loan_monthly_perf p
+         inner join dwd_loan_monthly_perf p
             on
                c.source_release_id = p.release_id
                and c.data_source = p.data_source
@@ -338,7 +338,7 @@ create or replace package body candidate_publish is
             , case when prv.loan_identifier is null then 'true' else 'false' end
                as previous_month_missing
          from candidates c
-         inner join loan_dw.dim_loan d
+         inner join dim_loan d
             on
                c.source_release_id = d.release_id
                and c.data_source = d.data_source
@@ -388,7 +388,7 @@ create or replace package body candidate_publish is
          , s.previous_month_missing
          , s.missing_months
       from evidence s
-      inner join review_candidate c
+      inner join pub_review_candidate c
          on
             s.rule_version_id = c.rule_version_id
             and s.data_source = c.data_source
@@ -415,7 +415,7 @@ create or replace package body candidate_publish is
          , m.zero_balance_effective_date
          , m.modification_flag
       from review_evidence e
-      inner join loan_dw.dwd_loan_monthly_perf m
+      inner join dwd_loan_monthly_perf m
          on
             e.source_release_id = m.release_id
             and e.data_source = m.data_source

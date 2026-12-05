@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run():
+    os.environ["LOAN_DW_TARGET"] = "E2E_OLTP"
     os.environ["ORACLE_USER"] = "loan_oltp"
     with connect_test_database() as conn, conn.cursor() as cur:
         cur.execute(

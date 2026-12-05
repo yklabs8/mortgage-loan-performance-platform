@@ -27,6 +27,6 @@ def connect():  # return a database connection
 
 def connect_test_database():
     """Write tests use only the end-to-end target."""
-    if settings()[0] != "E2E":
-        raise RuntimeError("Write tests require LOAN_DW_TARGET=E2E")
+    if settings()[0] not in {"E2E", "E2E_OLTP"}:
+        raise RuntimeError("Write tests require E2E or E2E_OLTP")
     return connect()

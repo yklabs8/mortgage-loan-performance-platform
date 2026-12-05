@@ -37,3 +37,6 @@ grant insert on review_candidate to loan_test;
 -- Case pages read the single evidence record through the candidate.
 grant select on review_evidence to loan_test;
 grant select on review_evidence_month to loan_test;
+
+grant select on rpt_review_case_monthly to loan_test;
+grant select on rpt_review_data_until to loan_test;

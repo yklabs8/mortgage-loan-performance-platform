@@ -45,7 +45,7 @@ begin
    -- Allowed
    select count(*)
    into l_count
-   from loan_dw.rpt_review_case_monthly;
+   from rpt_review_case_monthly;
    check_true(true, 'Can read the monthly review report view');
    select count(*)
    into l_count

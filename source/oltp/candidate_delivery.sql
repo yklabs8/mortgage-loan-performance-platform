@@ -1,14 +1,5 @@
--- Name: candidate_delivery.sql
--- Purpose: define candidate delivery, immutable evidence, publication locking, and publication status.
--- Requires: oltp_tables.sql; run once by loan_oltp through scripts/run_sql.sh.
--- Called by: scripts/5_create_schema.sh after source/oltp/oltp_tables.sql.
--- run_sql.sh already exits at the first SQL error.
-
-alter table review_candidate add (
-   candidate_source varchar2(6) default 'SAMPLE' not null
-);
-alter table review_candidate add constraint review_candidate_source_ck
-check (candidate_source in ('SAMPLE', 'DW', 'TEST'));
+-- Candidate delivery and evidence tables used on each side of the exchange.
+-- Each database links evidence to its own candidate table.
 
 create table review_candidate_delivery (
    delivery_id number generated always as identity
@@ -59,9 +50,6 @@ create table review_evidence (
    , created_at timestamp(6) default systimestamp not null
    , constraint review_evidence_pk primary key (evidence_id)
    , constraint review_evidence_candidate_uk unique (candidate_id)
-   , constraint rev_rcd_fk foreign key (
-      candidate_id
-   ) references review_candidate (candidate_id)
    , constraint rev_delivery_fk foreign key (
       delivery_id
    ) references review_candidate_delivery (delivery_id)
@@ -85,14 +73,6 @@ create table review_evidence_month (
 );
 
 create index review_evidence_delivery_idx on review_evidence (delivery_id);
-
-create table review_candidate_publish_lock (
-   lock_id number not null
-   , constraint review_candidate_publish_lock_pk primary key (lock_id)
-   , constraint review_candidate_publish_lock_id_ck check (lock_id = 1)
-);
-insert into review_candidate_publish_lock (lock_id) values (1);
-commit;
 
 -- Column comments spell out the contract column names and may exceed 80 columns.
 -- noqa: disable=LT05
@@ -143,7 +123,4 @@ comment on column review_evidence_month.current_interest_rate is 'Loan interest 
 comment on column review_evidence_month.zero_balance_code is 'Reported reason for the loan reaching zero balance';
 comment on column review_evidence_month.zero_balance_effective_date is 'Effective date of the reported zero balance';
 comment on column review_evidence_month.modification_flag is 'Reported loan modification indicator for this performance month';
-comment on table review_candidate_publish_lock is 'Singleton row serializing candidate publication and failure recording';
-comment on column review_candidate_publish_lock.lock_id is 'Singleton publication lock identifier, always 1';
-comment on column review_candidate.candidate_source is 'Source: SAMPLE seed candidate, DW published by candidate_publish with evidence, TEST test fixture';
 -- noqa: enable=LT05

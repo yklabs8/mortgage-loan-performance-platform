@@ -1,20 +1,20 @@
 """Database targets and connection addresses.
 
-Usage: LOAN_DW_TARGET=E2E for the end-to-end database; default DEMO. Shared by shell, Python, and the web application.
+E2E selects the warehouse (default). E2E_OLTP selects the business database.
 """
 
 import os
 
 TARGETS = {
-    "DEMO": ("oracle-db", "localhost:1521/FREEPDB1"),
     "E2E": ("oracle-e2e", "localhost:1524/FREEPDB1"),
+    "E2E_OLTP": ("oracle-oltp", "localhost:1525/FREEPDB1"),
 }
 
 
 def settings():
-    target = os.environ.get("LOAN_DW_TARGET", "DEMO").upper()
+    target = os.environ.get("LOAN_DW_TARGET", "E2E").upper()
     if target not in TARGETS:
-        raise ValueError("LOAN_DW_TARGET must be DEMO or E2E")
+        raise ValueError("LOAN_DW_TARGET must be E2E or E2E_OLTP")
     container, dsn = TARGETS[target]
     return target, container, dsn
 

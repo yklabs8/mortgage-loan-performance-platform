@@ -2,7 +2,7 @@
 -- Purpose: build SCD2 rows one OLTP event at a time in event-time order; progress is recorded only in the warehouse's per-event watermark table.
 --          Versions from before events existed keep their observed time and do not pretend to be business change times.
 -- Usage: cdc_review calls load_dim_review_user(systimestamp).
--- Requires: dim_review_user_identity, dim_review_user, etl_user_event_watermark, loan_oltp.user_change_event.
+-- Requires: dim_review_user_identity, dim_review_user, etl_user_event_watermark, user_change_event.
 -- SQLFluff does not understand field references on the PL/SQL cursor record e.
 -- noqa: disable=RF01,RF03,AL09
 
@@ -33,7 +33,7 @@ begin
          , is_active
          , role_list
          , is_manager
-      from loan_oltp.user_change_event e
+      from user_change_event e
       where
          e.event_at <= in_observed_at
          and not exists (
