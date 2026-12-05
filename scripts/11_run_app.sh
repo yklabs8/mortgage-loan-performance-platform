@@ -10,8 +10,8 @@
 # Called by: run manually
 # Note: database passwords are read only from the user's private file,
 #       placed only in this process's LOAN_DW_DB_PASSWORD, never in the repository or on the command line
-#       The web application runs as the least-privilege account loan_app; tests use the dedicated loan_test: tests prepare data (temporarily change password hashes, run extractions),
-#       which loan_app is not allowed to do; least privilege itself is proven by test/test_app_user_privileges.sql logging in as loan_app
+#       The web application uses loan_app. Web tests use loan_test to prepare rollback fixtures in the review database.
+#       test/test_app_user_privileges.sql verifies the permissions available to loan_app.
 set -euo pipefail  # stop immediately if any step fails
 
 cd "$(dirname "$0")/../app"
@@ -20,7 +20,7 @@ export LOAN_DW_TARGET=E2E_OLTP
 LOAN_DW_DB_SCHEMA=LOAN_OLTP
 case "$mode" in
   test)
-    LOAN_DW_DB_USER="loan_test" ;;  # cross-schema rollback test account
+    LOAN_DW_DB_USER="loan_test" ;;  # review database rollback test account
   run) LOAN_DW_DB_USER="loan_app" ;;  # the web application uses only the least-privilege account
   *) echo "Usage: $0 [run|test]" >&2; exit 1 ;;
 esac

@@ -7,8 +7,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import com.loandw.review.repository.ReviewRepository;
 
 /**
- * Monthly review report (for both roles): reads the warehouse report view rpt_review_case_monthly, not OLTP.
- * So a case just closed appears here only after the next incremental extraction (source/dwd/run_cdc_review.sql); the page states the data's as-of time.
+ * The monthly report page reads rpt_review_case_monthly in the review database.
+ * The page updates when the review database imports a report batch and displays that batch's data cutoff.
  */
 @Controller
 public class ReportController {

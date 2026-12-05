@@ -1,9 +1,9 @@
 -- Name: dq_review_cdc.sql
--- Purpose: check that cases agree between the review system (OLTP) and the warehouse: case counts, status change counts, and each case's current status;
---          the case total of the monthly review report (ads_review_case_monthly) = warehouse case count.
---          Any mismatch raises an error. Also detects deletes: OLTP has no path that deletes a case, so a direct delete would make the counts differ
--- Usage: scripts/run_sql.sh checks/dq_review_cdc.sql (run source/dwd/run_cdc_review.sql first)
--- Requires: cdc_review has run
+-- Purpose: compare the warehouse CDC replicas with dwd_review_case and dwd_review_case_event by row count and current case status.
+--          The total in ads_review_case_monthly must equal the case count in dwd_review_case. Any mismatch raises an error.
+--          The control file validates exchanged row counts. CDC does not carry deletions.
+-- Usage: scripts/run_sql.sh checks/dq_review_cdc.sql
+-- Requires: warehouse_exchange.import_cdc has applied the batch and rebuilt the monthly report
 -- Called by: run manually
 
 declare
@@ -26,7 +26,7 @@ begin
    select count(*)
    into l_dw_events
    from dwd_review_case_event;
-   -- Cases whose current status differs (including cases in OLTP but not in the warehouse)
+   -- Imported cases whose snapshot is missing or has a different current status.
    select count(*)
    into l_status_diff
    from risk_review_case rrc

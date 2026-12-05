@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Name: 7_create_test_user.sh
-# Purpose: create loan_test only in the end-to-end database, the account dedicated to cross-schema rollback tests; the production web application still uses the least-privilege loan_app.
+# Purpose: create loan_test only in the review database for rollback tests
 # Usage: scripts/7_create_test_user.sh
 # Requires: Oracle FREEPDB1 started; password saved in the user's private file.
-# Called by: 5_create_schema.sh only when LOAN_DW_TARGET=E2E; object grants are in source/ops/grant_*_to_test.sql.
+# Called by: scripts/create_business_schema.sh with LOAN_DW_TARGET=E2E_OLTP. Grants are in source/ops/grant_oltp_to_test.sql.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

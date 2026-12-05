@@ -1,12 +1,12 @@
 -- Name: load_dim_review_rule.sql
--- Purpose: create the procedure load_dim_review_rule, which syncs OLTP review rules into dim_review_rule (SCD Type 2).
---          Step 1: insert one row for each version new in OLTP, initially treated as the latest (end date 9999-12-31);
+-- Purpose: create the procedure load_dim_review_rule, which reads imported review rules into dim_review_rule (SCD Type 2).
+--          Step 1: insert one row for each new version in the warehouse rule replica, initially treated as the latest (end date 9999-12-31);
 --          Step 2: order each rule's versions by effective date and recompute each version's end date (the day before the next version) and current flag,
---                  which "closes" versions replaced by newer ones; rule code and name are overwritten with current OLTP values (Type 1).
---          Old version rows are never deleted. Reruns give the same result. Does not commit; the caller commits (run_load_dim_review_rule.sql)
---          Each run reads all OLTP rules (there are only a few)
+--                  which "closes" versions replaced by newer ones; rule code and name are updated from the warehouse rule replica (Type 1).
+--          The dimension retains historical versions. Reruns give the same result. The caller manages the commit.
+--          Each run reads all imported rules and rule versions from the warehouse replicas
 -- Requires: dim_review_rule, review_rule, review_rule_version exist
--- Called by: source/dim/run_load_dim_review_rule.sql; test/test_dim_review_rule.sql
+-- Called by: cdc_review, the manual rule-dimension script, and test/test_dim_review_rule.sql
 
 create or replace procedure load_dim_review_rule is
 begin

@@ -79,5 +79,5 @@ comment on column dwd_review_case.was_escalated is 'Ever escalated: Y / N';
 comment on column dwd_review_case.was_reopened is 'Ever reopened from CLOSED: Y / N; the status history keeps every close and reopen';
 comment on column dwd_review_case.status_change_count is 'Number of status changes (including opening)';
 comment on column dwd_review_case.annotation_count is 'Number of notes';
-comment on column dwd_review_case.source_updated_at is 'Last modification time of the case in OLTP (what incremental extraction looks at)';
+comment on column dwd_review_case.source_updated_at is 'Last modification time of the case in the review database, used by timestamp CDC';
 -- noqa: enable=LT05

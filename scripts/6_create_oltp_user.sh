@@ -53,4 +53,4 @@ end;
 /
 exit
 SQL
-echo "$oltp_user  is ready; tables, package, and cross-schema grants are not deployed"
+echo "$oltp_user  is ready for review database schema deployment"

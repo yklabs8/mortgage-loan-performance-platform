@@ -1,12 +1,12 @@
 -- Name: run_cdc_review.sql
--- Purpose: run one incremental extraction of the review system (cdc_review, 10-minute overlap window), recompute the monthly review report (load_ads_review_case_monthly), commit, and list the latest extraction runs
+-- Purpose: recompute the case snapshot and monthly report from the imported warehouse replicas, commit, and list the latest application runs
 -- Usage: scripts/run_sql.sh source/dwd/run_cdc_review.sql
 -- Requires: cdc_review and load_ads_review_case_monthly exist
 -- Called by: run manually or by a scheduler
 
 begin
    cdc_review(10);
-   -- The report and extraction commit together.
+   -- The case snapshots, status events, and monthly report commit together.
    load_ads_review_case_monthly;
    commit;
 end;

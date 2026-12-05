@@ -1,7 +1,7 @@
 -- Name: e2e_review_report.sql
 -- Purpose: end-to-end check of the monthly review report: print it, and fail unless it counts at least one case that was escalated and then closed.
 -- Usage: scripts/run_sql.sh test/e2e_review_report.sql
--- Requires: run_cdc_review.sql has run after the review walk-through; dq_review_cdc.sql has already reconciled the totals with OLTP
+-- Requires: warehouse_exchange.import_cdc has rebuilt the report after the review walk-through and dq_review_cdc.sql has checked the warehouse replicas against the review facts.
 -- Called by: scripts/run_end_to_end.sh
 
 

@@ -4,8 +4,8 @@
 --          2. Cases: read cases whose updated_at falls in (lower, upper], recompute their accumulating snapshot, and merge into dwd_review_case
 --          3. Status changes: read history rows whose changed_at falls in the same range and insert only those not yet in dwd_review_case_event
 --          4. Record this run's start and end watermark and row counts (etl_cdc_run); the new watermark = upper bound
---          Range: lower = previous watermark - overlap window (default 10 minutes), upper = database time when this run starts. Three guards against missed rows:
---          - The watermark is "the time this run started", not "the largest timestamp read": the latter misses rows when the same timestamp still has uncommitted rows
+--          Range: lower = previous watermark - overlap window (default 10 minutes), upper = source database time at the start of the imported batch's export.
+--          - The source export-start time is the watermark so later batches can include rows committed after that export.
 --          - updated_at is the moment of modification, not of commit: a row changed at 10:00 but committed at 10:05 is invisible to the 10:03 run,
 --            and the next run, reading from "watermark - 10 minutes", picks it up. The overlap window must be longer than the longest transaction
 --          - Rows in the overlap window are read twice, so writes use merge (by case ID and history ID) and give the same result however often they are read
@@ -13,10 +13,10 @@
 --          CDC transports row changes and does not transport deletions.
 --          Data is changed only through the review service: assigning, adding a note, and deciding all update the case row (and its updated_at),
 --          so cases only need risk_review_case.updated_at
---          Does not commit; the caller commits (source/dwd/run_cdc_review.sql), so tests can roll back
+--          The CDC import transaction commits the warehouse changes with the batch registration. Tests can roll back.
 -- Requires: etl_watermark, etl_cdc_run, dwd_review_case, dwd_review_case_event, dim_case_status, dim_review_user,
---           load_dim_review_user, dim_review_rule (load_dim_review_rule), dim_loan, dim_date; the OLTP tables
--- Called by: source/dwd/run_cdc_review.sql; test/test_review_cdc.sql
+--           load_dim_review_user, dim_review_rule (load_dim_review_rule), dim_loan, dim_date, and the imported CDC replicas
+-- Called by: warehouse_exchange.import_cdc, the warehouse recomputation script, and test/test_review_cdc.sql
 
 create or replace procedure cdc_review(
    in_overlap_minutes in number default 10

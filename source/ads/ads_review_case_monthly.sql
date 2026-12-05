@@ -25,7 +25,7 @@ create table ads_review_case_monthly (
 
 -- Comment lines exceed 80 characters; line-length checks are off for this block (platform convention)
 -- noqa: disable=LT05
-comment on table ads_review_case_monthly is 'ADS: monthly review case report. One row per opening month, agency, rule, and current status; from dwd_review_case (accumulating snapshot), dim_review_rule, and dim_case_status; fully recomputed after each incremental extraction (source/dwd/run_cdc_review.sql). No release_id: review cases come from OLTP and belong to no Freddie Mac release';
+comment on table ads_review_case_monthly is 'ADS monthly review case report with one row per opening month, agency, rule, and current status. It reads the accumulating snapshot in dwd_review_case and the dim_review_rule and dim_case_status dimensions. The warehouse_exchange.import_cdc procedure recomputes it for each accepted CDC batch. Review cases are independent of Freddie Mac releases';
 comment on column ads_review_case_monthly.opened_month is 'Opening month (first day of the month)';
 comment on column ads_review_case_monthly.data_source is 'Agency: FRE = Freddie Mac';
 comment on column ads_review_case_monthly.rule_code is 'Rule that selected the candidate (all versions)';

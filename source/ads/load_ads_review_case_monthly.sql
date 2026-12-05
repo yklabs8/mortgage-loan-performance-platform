@@ -1,10 +1,10 @@
 -- Name: load_ads_review_case_monthly.sql
 -- Purpose: compute the monthly report from the accumulating case snapshot dwd_review_case, delete-and-insert the whole table (cases are few, increments are not worth it);
---          does not commit; the caller commits (in the same transaction as the extraction in source/dwd/run_cdc_review.sql)
+--          The CDC import transaction commits the report with the warehouse case facts and the batch registration.
 -- Note: the layering convention keeps ADS from reading DWD where possible. Here it reads dwd_review_case directly:
 --       it already is a one-row-per-case accumulating snapshot, and another one-row-per-case summary table would only copy it
 -- Requires: dwd_review_case, dim_review_rule, ads_review_case_monthly exist
--- Called by: source/dwd/run_cdc_review.sql; test/test_ads_review_case_monthly.sql
+-- Called by: warehouse_exchange.import_cdc, the warehouse recomputation script, and test/test_ads_review_case_monthly.sql
 
 create or replace procedure load_ads_review_case_monthly is
    l_missing_close pls_integer;
