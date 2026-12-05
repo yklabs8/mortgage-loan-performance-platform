@@ -35,7 +35,8 @@ with connect_test_database() as conn, conn.cursor() as cur:
     if cur.fetchone()[0] != 1:
         sys.exit("utPLSQL is not installed or not granted to this account; see docs/setup.md, Tests: utPLSQL installation before deploying suites")
 '
-for entry in 'loan_oltp test_review_workflow' 'loan_test test_dim_review_rule' \
+for entry in 'loan_oltp test_review_workflow' 'loan_oltp test_case_status_trigger' \
+  'loan_test test_dim_review_rule' \
   'loan_dw test_dim_review_user' 'loan_test test_review_cdc' \
   'loan_test test_ads_review_case_monthly'; do
   read -r owner suite <<< "$entry"

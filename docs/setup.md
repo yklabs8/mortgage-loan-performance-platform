@@ -201,6 +201,8 @@ The installer runs from the writable `/tmp` directory because its helper scripts
 ```bash
 ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_review_workflow.sql
 ORACLE_USER=loan_oltp scripts/run_sql.sh test/run_utplsql.sql suite_name=test_review_workflow
+ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_case_status_trigger.sql
+ORACLE_USER=loan_oltp scripts/run_sql.sh test/run_utplsql.sql suite_name=test_case_status_trigger
 ORACLE_USER=loan_test scripts/run_sql.sh test/test_dim_review_rule.sql
 ORACLE_USER=loan_test scripts/run_sql.sh test/run_utplsql.sql suite_name=test_dim_review_rule
 scripts/run_sql.sh test/test_dim_review_user.sql
