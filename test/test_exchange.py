@@ -42,6 +42,15 @@ class ExchangeTest(unittest.TestCase):
             "select * from review_case_monthly order by opened_month,data_source,rule_code,current_status",
         )
         before = self.snapshot(BUSINESS, queries)
+        warehouse_report = self.snapshot(
+            WAREHOUSE,
+            (
+                """select opened_month,data_source,rule_code,current_status,status_name,
+                          case_count,escalated_count,reopened_count,closed_count,
+                          total_days_to_close,refreshed_at from rpt_review_case_monthly
+                   order by opened_month,data_source,rule_code,current_status""",
+            ),
+        )[0]
         batch = export("monthly")
         transfer("monthly", batch)
         receiver = container(BUSINESS)
@@ -106,7 +115,7 @@ class ExchangeTest(unittest.TestCase):
         import_batch("monthly", batch)
         imported = self.snapshot(BUSINESS, queries)
         self.assertEqual(len(imported[0]), len(before[0]) + 1)
-        self.assertEqual(imported[1], before[1])
+        self.assertEqual(imported[1], warehouse_report)
         import_batch("monthly", batch)
         self.assertEqual(self.snapshot(BUSINESS, queries), imported)
         self.assert_candidate_uses_business_creation_time()
