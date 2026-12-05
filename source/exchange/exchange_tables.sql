@@ -1,3 +1,4 @@
+-- Allocate the segment before the first SERIALIZABLE CDC export.
 create table exchange_export_batch (
    flow varchar2(10) not null
    , batch_id number not null
@@ -5,7 +6,7 @@ create table exchange_export_batch (
    , file_counts varchar2(4000) not null
    , exported_at timestamp(6) default systimestamp not null
    , constraint exchange_export_batch_pk primary key (flow, batch_id)
-);
+) segment creation immediate;
 
 create table exchange_import_batch (
    flow varchar2(10) not null
