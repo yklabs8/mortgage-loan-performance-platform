@@ -1,8 +1,8 @@
 # Loan-Review System (OLTP) Design
 
-Design and implementation of the loan-review system: 18 tables covering normalized review records, publication evidence, and operational control. Review candidates are selected from warehouse data and their review is recorded in separate OLTP tables.
+The warehouse selects loans for review. A separate Oracle review database stores the candidates, their evidence, and the resulting cases and decisions.
 
-Current stage: implemented. `source/oltp/oltp_tables.sql` creates 14 core and user-change tables with their constraints, `source/oltp/oltp_triggers.sql` maintains timestamps, enforces permitted status transitions, and writes status history, and `source/oltp/candidate_delivery.sql` adds four permanent publication tables, with one evidence record per candidate. The case operations, role checks, and login are in the Spring Boot application (`app/`); changes flow back to the warehouse through timestamp-based CDC (`source/dwd/cdc_review.sql`). Checked table DDL and the existing diagram images are in `docs/model/`; the required diagram refresh is described in the README's Data models section.
+The review database runs in its own Oracle container. `source/oltp/oltp_tables.sql` defines the core review tables, and `source/oltp/oltp_triggers.sql` maintains timestamps, enforces allowed transitions, and writes status history. `source/oltp/candidate_delivery.sql` defines the delivery and evidence tables with one evidence record per candidate. Spring Boot handles case operations, role checks, and login. The warehouse receives timestamp CDC data as files. See the README's Data models section for the coverage of the logical and relational diagrams.
 
 ## 1. Where the business process comes from
 
@@ -13,7 +13,7 @@ This workflow is a simplified demonstration designed for this platform; it is no
 
 Salesforce also documents [CaseHistory](https://developer.salesforce.com/docs/atlas.en-us.264.0.object_reference.meta/object_reference/sforce_api_objects_casehistory2.htm). These references inform the case-management pattern; they are not a specification for this application's behavior. Specific regulatory and servicer rules would need to be checked against their original texts before being added.
 
-The candidate rule in the design compares successive monthly delinquency statuses and selects loans that newly reach 60 or more days delinquent. The monthly file provides the status field; the threshold is an internal business rule, not an official rule. Candidate selection and publication run in `candidate_publish.publish_month(release, reporting_month)` (`source/oltp/candidate_publish.sql`). The procedure holds the publication lock and checks the delivery ledger using its unique release, reporting month, and rule version key. A PUBLISHED delivery returns its existing identity number immediately. A new or FAILED delivery writes PREPARING, candidates, immutable evidence, and up to 13 months of evidence history directly from the warehouse in one transaction, then marks the delivery PUBLISHED and commits. An error rolls back business writes; an autonomous transaction records FAILED and the error while preserving any published delivery, and the original error is raised again.
+The candidate rule in the design compares successive monthly delinquency statuses and selects loans that newly reach 60 or more days delinquent. The monthly file provides the status field; the threshold is an internal business rule, not an official rule. Candidate selection and publication run in `candidate_publish.publish_month(release, reporting_month)` (`source/exchange/candidate_publish.sql`). The procedure holds the publication lock and checks the delivery ledger using its unique release, reporting month, and rule version key. A PUBLISHED delivery returns its existing identity number immediately. A new or FAILED delivery writes PREPARING, candidates, immutable evidence, and up to 13 months of evidence history inside the warehouse transaction, then marks the delivery PUBLISHED and commits. The warehouse exports this delivery for a separate import transaction in the review database. An error rolls back business writes; an autonomous transaction records FAILED and the error while preserving any published delivery, and the original error is raised again.
 
 ## 2. Business process
 
@@ -33,11 +33,11 @@ The design has two roles: the **Analyst** reviews cases and writes notes; the **
 
 ![OLTP entity-relationship model](img/oltp_er.png)
 
-The diagram shows all 18 tables and their columns. PK = primary key, FK = foreign key, UK = unique key, `*` = mandatory (NOT NULL). Crow's-foot notation: `|` one, `o` zero (optional), `<` many. Where a table has several foreign keys to the same table, the line is labeled with the column (for example `assignee` and `assigned_by`).
+The diagram shows the core review entities and their columns. PK = primary key, FK = foreign key, UK = unique key, `*` = mandatory (NOT NULL). Crow's-foot notation: `|` one, `o` zero (optional), `<` many. Where a table has several foreign keys to the same table, the line is labeled with the column (for example `assignee` and `assigned_by`).
 
-## 4. Logical and relational model (18 tables)
+## 4. Logical and relational model
 
-All 18 permanent tables are implemented. The publication tables (`review_candidate_delivery`, `review_evidence`, `review_evidence_month`, `review_candidate_publish_lock`) are added by `source/oltp/candidate_delivery.sql`.
+The review database stores candidates, their evidence, case activity, the imported monthly report, and the exchange batches it sends or receives. The candidate publication lock belongs to the warehouse.
 
 | Table | Primary key | Business unique key | Description |
 |---|---|---|---|
@@ -58,7 +58,9 @@ All 18 permanent tables are implemented. The publication tables (`review_candida
 | `review_candidate_delivery` | delivery_id | (source_release_id, reporting_month, rule_version_id) | Publication status, error, and timestamps |
 | `review_evidence` | evidence_id | candidate_id | Immutable loan and rule snapshot; references candidate and delivery |
 | `review_evidence_month` | (evidence_id, monthly_reporting_period) | — | Monthly performance history; references evidence |
-| `review_candidate_publish_lock` | lock_id | — | Singleton row serializing candidate publication |
+| `review_case_monthly` | (opened_month, data_source, rule_code, current_status) | — | Latest monthly review report delivered by the warehouse |
+| `exchange_export_batch` | (flow, batch_id) | — | Outbound batch cutoff and data file row counts |
+| `exchange_import_batch` | (flow, batch_id) | — | Accepted inbound batch and its source data cutoff |
 
 ## 5. Design rationale
 
@@ -73,3 +75,15 @@ All 18 permanent tables are implemented. The publication tables (`review_candida
 - It is a demonstration of a review process, not any bank's actual procedure.
 - It covers review and decision only: borrower contact and workout evaluation are out of scope.
 - The two demo users are seeded for demonstration; there is no workload balancing or deadline (SLA) tracking.
+
+## 7. File exchange with the warehouse
+
+| Flow | Sender → receiver | Contents and import |
+|---|---|---|
+| Candidate publication | Warehouse → review database | Delivery record, candidates, evidence, and evidence months. The review database links the incoming evidence to its local candidate and delivery keys and timestamps new candidates at import. |
+| Review CDC | Review database → warehouse | Case, assignment, note, status, decision, candidate, rule, and user-event records. The sender exports a 10-minute overlap and records the export-start cutoff. The warehouse merges repeated primary keys, maintains the review facts and dimensions, and recomputes the monthly report. |
+| Monthly report | Warehouse → review database | The monthly review report and the corresponding CDC data cutoff. The website reads both from the review database. |
+
+Each batch has one or more JSON Lines data files and a tab-separated control file. The first line contains the flow, batch number, and UTC data cutoff. Each subsequent line contains a data filename, the sending database's row count, and the SHA-256 digest. The sender places the files in `/opt/oracle/exchange/outbound/`. The transfer script copies them through `../data/exchange/` on the host and places the control file last in the receiver's `inbound/` directory.
+
+The receiver checks every SHA-256 digest and reads the data through Oracle external tables to verify the row counts. Batch numbers advance by one per flow. The latest accepted batch can be delivered again without writing any data. Other sequence gaps or regressions are rejected. The import transaction includes the data and its inbound registration. On failure, the batch remains in `inbound/` and the script exits with a nonzero status. Accepted files move into `/opt/oracle/exchange/archive/`.

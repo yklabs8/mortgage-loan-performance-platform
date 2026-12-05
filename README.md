@@ -8,20 +8,14 @@ The data are four origination years from the Freddie Mac sample files, 2006, 200
 
 ```text
 Freddie Mac archives
-        │
-        ▼
-Staging (raw text, per release) ──► quality gate: stop / quarantine / warn
-        │
-        ▼
-Star schema: dimensions + monthly facts ──► loan-level aggregates ──► report aggregates
-        │                                                                │
-        ▼                                                                ▼
-review candidates (PL/SQL) ──► review application               Tableau dashboards
-        ▲                         (Spring Boot, OLTP)
-        └── review report ◄── CDC ◄──┘
+  → Warehouse Oracle database: staging → quality gate → dimensions and monthly facts
+      → loan-level and report aggregates → Tableau
+      → candidate and evidence files → Review Oracle database
+      ← timestamp CDC files ← Review Oracle database ← Spring Boot
+      → monthly review report files → Review Oracle database → Spring Boot
 ```
 
-Every layer is built in Oracle: external tables read the source files into the staging tables, and PL/SQL procedures load the dimensions, the monthly fact table, the loan-level aggregate tables, and the report aggregate tables. One PL/SQL procedure applies the effective review rule to the monthly facts and publishes loans that newly reached 60+ days delinquent, with their evidence, to the review database in one transaction. The delivery key combines release, reporting month, and rule version; an already published delivery returns its existing number immediately. Analysts and managers work the cases in the review application. Change data capture copies the case changes back into the warehouse, which builds the monthly review report. The Tableau dashboards connect directly to seven analysis tables through the read-only loan_bi account. The run log records each pipeline name, arguments, status, and start/end timestamps.
+Each Oracle database runs in its own container. External tables load source files into the warehouse staging layer, and PL/SQL builds the dimensions, monthly facts, loan-level aggregates, and report aggregates. A PL/SQL procedure selects loans that newly reached 60+ days delinquent and prepares their evidence. The warehouse exports candidates and evidence to the review database, which imports the batch in one transaction. The review application connects only to the review database. The review database sends case changes back to the warehouse, which builds the monthly report and sends it to the review database for the website. Each exchange uses data files and one control file. Tableau connects directly to seven warehouse analysis tables through the read-only `loan_bi` account. The run log records the pipeline name, arguments, outcome, and start and finish times.
 
 ## Components
 
@@ -32,9 +26,9 @@ Every layer is built in Oracle: external tables read the source files into the s
 | Data quality | Rule results and offending rows are recorded; HARD failures stop the load, invalid loan references and months can be quarantined, warnings are kept. | Done |
 | Data models | Database design complete; model artifacts are being aligned with the installed schema (see Data models). | In progress |
 | Review application | Spring Boot pages for analysts and managers: candidate list with evidence, open, assign, note, close, escalate, reopen, monthly report, password change. Roles are checked against the database on every action; a decision made from an outdated page is refused. | Done |
-| Review candidates | One PL/SQL procedure locks publication, applies the effective review rule, and publishes each new 60+ loan with its origination fields and up to 13 months of history in one transaction. A unique release, month, and rule version key makes repeated publication return the existing delivery, and each case reads the single evidence record of its candidate. | Done |
-| Change data capture | Timestamp-based extraction of review changes from OLTP into case fact tables with an overlap window for late commits, a user dimension kept as SCD2, and a monthly review report reconciled against OLTP. | Done |
-| End-to-end test | One script deploys an empty database, loads the four sample years, builds every layer, publishes candidates, walks one case through the web application over HTTP, captures the changes, and checks the monthly review report. | Done |
+| Review candidates | The warehouse procedure applies the effective rule and records the delivery by release, month, and rule version. The review database imports each candidate with immutable evidence and up to 13 months of history. | Done |
+| Change data capture | The review database exports timestamped changes with an overlap for late commits. The warehouse merges the incoming rows, maintains user SCD2 history, and returns the monthly report as a file batch. | Done |
+| End-to-end test | One script deploys both databases, loads the four sample years, exchanges candidates, reviews a case over HTTP, and verifies the monthly report on the website. | Done |
 | Dashboards | Four Tableau dashboards with eight charts, connected directly to Oracle analysis tables through the read-only loan_bi account. | Done |
 
 ## Analyses
@@ -52,16 +46,16 @@ Each analysis is also split by nine loan attributes such as credit score and loa
 
 - **Quality gate before loading.** Recorded HARD failures stop loading; invalid loan references or months can be quarantined, and warnings remain visible. A source reload invalidates the previous quality gate.
 
-- **Least privilege.** The web application logs in as its own account, which reads the review tables and one report view, inserts review records, and updates only two case columns and its own password columns. It cannot delete rows, read the staging tables or the underlying aggregate tables, or create objects; a SQL test proves this by logging in as that account.
+- **Least privilege.** The web application logs in as its own account, which reads the review tables and the report and cutoff views, inserts review records, and updates only two case columns and its own password columns. It cannot delete rows, read the staging tables or the underlying aggregate tables, or create objects; a SQL test proves this by logging in as that account.
 - **Safe web input.** All SQL uses bound parameters, all page output is escaped, a Content Security Policy blocks inline scripts, every form carries a CSRF token, and critical decisions need an explicit confirmation checked on the server. Passwords are stored as BCrypt hashes, and five wrong attempts lock an account for 15 minutes.
 - **No lost updates.** Two managers deciding from the same page state cannot both succeed: the service locks the case and compares the state the page showed with the current state before writing.
 - **Change capture that does not miss late commits.** The watermark is the time a run started, and each run re-reads an overlap window; writes are merges, so re-read rows never duplicate. A test proves a late-committed change is missed with no overlap and caught with it.
 
 ## Data models
 
-The installed database has 41 warehouse tables and 18 review tables, including staging and operational tables. The application and test accounts own no tables. Installation scripts also deploy views, procedures, triggers, grants, and seed data.
+The warehouse and review databases each have their own tables, procedures, views, accounts, and file exchange objects. The application and test accounts own no tables.
 
-The logical and relational diagrams in `docs/model/` are exported from SQL Developer Data Modeler. The review diagrams cover all 18 OLTP tables. The warehouse diagrams cover the three detailed fact tables and ten dimensions. The review model has one evidence record per candidate, with a unique candidate key; cases retrieve evidence through their candidates.
+The logical and relational diagrams in `docs/model/` are exported from SQL Developer Data Modeler. The warehouse diagrams cover the three detailed fact tables and ten dimensions. Their pending additions are the incoming review records, candidate publication tables, and exchange batch tables. The review diagrams cover the case, rule, user, and evidence relationships. Their pending additions are the monthly review report and exchange batch tables. Cases retrieve one immutable evidence record through the candidate's unique key.
 
 Review application (OLTP):
 
@@ -111,7 +105,8 @@ source/dws/    Per-loan performance and modification summaries
 source/ads/    Three analyses, five segmented outputs, monthly review report
 source/dq/     Quality run/results and issue table, staging readiness view
 source/rpt/    Read-only report views
-source/oltp/   Review tables, triggers, seed data, candidate publication records, delinquency conversion function, publication procedure
+source/oltp/   Review tables, triggers, seed data, evidence tables, delinquency conversion
+source/exchange/ Candidate publication, CDC, monthly reports, and file exchange
 source/ops/    Account grants and pipeline run log
 app/           Review web application (Spring Boot, Thymeleaf, Spring Security) and its tests
 checks/        Source/detail quality, load gate, CDC reconciliation, invalid-object checks
@@ -123,4 +118,4 @@ dashboards/    Tableau workbook with four dashboards and eight charts
 
 ## Run it locally
 
-You need Docker, Python 3.11, Java 17 with Maven, and the four free sample years 2006, 2007, 2010, and 2015 from the [Freddie Mac Single-Family Loan-Level Dataset](https://www.freddiemac.com/research/datasets/sf-loanlevel-dataset). Staging loads use Oracle external tables for the July 2026 file layout. Step-by-step commands and tests are in `docs/setup.md`; `scripts/run_end_to_end.sh` runs the whole path on an empty database, and this version passed it.
+You need Docker, Python 3.11, Java 17 with Maven, and the four free sample years 2006, 2007, 2010, and 2015 from the [Freddie Mac Single-Family Loan-Level Dataset](https://www.freddiemac.com/research/datasets/sf-loanlevel-dataset). Staging loads use Oracle external tables for the July 2026 file layout. Step-by-step commands and tests are in `docs/setup.md`; `scripts/run_end_to_end.sh` runs the whole path on two empty databases, and this version passed it.

@@ -1,6 +1,6 @@
 # Setup and load the sample years
 
-Steps 1–8 load the Freddie Mac sample years into the warehouse with row-count checks and quality gates and check the results; steps 9–10 select review candidates in Oracle, run the review application, and capture its changes back into the warehouse. The end-to-end test at the end runs all of these steps on an empty database with one script. This version passed it with the 2006, 2007, 2010, and 2015 samples of release R47.
+Steps 1–8 load the Freddie Mac sample years into the warehouse with row-count checks and quality gates and check the results; steps 9–10 select review candidates in Oracle, run the review application, and capture its changes back into the warehouse. The end-to-end test at the end runs all of these steps on two empty databases with one script. This version passed it with the 2006, 2007, 2010, and 2015 samples of release R47.
 
 ## Source data
 
@@ -10,16 +10,33 @@ Download the four R47 sample archives (`sample_YYYY.zip`) in the July 2026 layou
 
 ## Steps
 
-Run these commands from the repository root in a bash shell. You need Docker and Python 3.11; the review application needs Java 17 and Maven.
+Run these commands from the repository root in a Bash shell. You need Docker and Python 3.11. The review application uses Java 17 and Maven. Set up the Python environment before running the deployment scripts.
 
-The pinned Oracle Database image below runs database version `23.26.3.0.0`.
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
 
-1. Start a new Oracle Database Free container, then wait for its health check. If you already created `oracle-db`, skip `docker run` and use the waiting script. The container uses a persistent Docker volume named `oracle-data`.
+Both containers use the same local Oracle Database Free image (version `23.26.3.0.0`), with ARCHIVELOG and FORCE LOGGING enabled. Assign about 16 GiB of memory to Docker.
+
+1. Create the warehouse container `oracle-e2e` on `127.0.0.1:1524` and the review container `oracle-oltp` on `127.0.0.1:1525`. Create each container only once. Existing containers can be started with the waiting commands at the end of this block. Each database uses its own persistent volume.
 
    ```bash
-   docker run -d --name oracle-db -p 1521:1521 -e ENABLE_ARCHIVELOG=false -e ENABLE_FORCE_LOGGING=false -v oracle-data:/opt/oracle/oradata container-registry.oracle.com/database/free:23.26.3.0@sha256:f988b0c04c4c386cd306a2a914c0d7a9702d83acc31b064a28ad8eb6278a8fba
+   oracle_image='container-registry.oracle.com/database/free@sha256:f988b0c04c4c386cd306a2a914c0d7a9702d83acc31b064a28ad8eb6278a8fba'
+   docker volume create oracle-e2e-data-20261127-final
+   docker volume create oracle-oltp-data
+   docker run --pull=never -d --name oracle-e2e -p 127.0.0.1:1524:1521 \
+     -e ENABLE_ARCHIVELOG=true -e ENABLE_FORCE_LOGGING=true \
+     -v oracle-e2e-data-20261127-final:/opt/oracle/oradata "$oracle_image"
+   docker run --pull=never -d --name oracle-oltp -p 127.0.0.1:1525:1521 \
+     -e ENABLE_ARCHIVELOG=true -e ENABLE_FORCE_LOGGING=true \
+     -v oracle-oltp-data:/opt/oracle/oradata "$oracle_image"
+   export LOAN_DW_TARGET=E2E
    scripts/0_start_db.sh
+   LOAN_DW_TARGET=E2E_OLTP scripts/0_start_db.sh
    ```
+
+   In each `FREEPDB1`, configure the UNDO data file to autoextend up to 2 GiB and use the default `UNDO_RETENTION`. Record file and occupied segment sizes separately before and after an end-to-end run.
 
 2. Create the `loan_dw` schema once. The creation script asks you to set a database password. Step 3 saves that same password to `~/.config/loan-dw/passwords.json`. Later commands read it from this file, which stays outside the repository and is readable only by you.
 
@@ -27,11 +44,9 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
    scripts/1_create_db_user.sh loan_dw
    ```
 
-3. Create the Python environment and deploy the two staging tables, their exchange tables, directory grant, external tables, and external loader. Deploy once to a new schema.
+3. Save the warehouse credentials and deploy the staging tables, exchange tables, file-directory grant, external tables, and loader. Run the deployment once per fresh warehouse schema.
 
    ```bash
-   python3.11 -m venv .venv
-   .venv/bin/python -m pip install -r requirements.txt
    .venv/bin/python python/password_store.py set loan_dw
    .venv/bin/python python/password_store.py set loan_bi
    scripts/2_create_ods.sh
@@ -71,12 +86,14 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
 
    The shell script copies each file into the Oracle container and removes that copy on exit. Oracle validates the file's column and row counts, loads the exchange stage, and exchanges the file partition only when the stage contains that file alone.
 
-7. Create the review accounts and every remaining object: dimensions, facts, summaries, analyses, the review (OLTP) database, change data capture. Save the review and web account passwords first. The test account is created only in the end-to-end database. The script deploys each file as its owner in dependency order, places warehouse and review objects in their dedicated tablespaces, and creates the least-privilege web account `loan_app`. Run it once on a new database.
+7. Deploy the warehouse tables and Tableau read access in `oracle-e2e`. Deploy the review tables and accounts in `oracle-oltp`. Save the three review passwords under target `E2E_OLTP` before deployment. The business test account `loan_test` is used by the web tests. The Spring Boot application uses `loan_app` for normal use. Run each deployment once per fresh schema.
 
    ```bash
-   .venv/bin/python python/password_store.py set loan_oltp
-   .venv/bin/python python/password_store.py set loan_app
    scripts/5_create_schema.sh
+   for user in loan_oltp loan_app loan_test; do
+     LOAN_DW_TARGET=E2E_OLTP .venv/bin/python python/password_store.py set "$user"
+   done
+   scripts/create_business_schema.sh
    ```
 
 8. Check the loaded staging release, then load the warehouse. HARD failures stop processing. Invalid loan references and invalid months may be excluded only after full row-level quarantine has been recorded. A later successful source reload invalidates the prior gate, so rerun `dq_ods.sql` after reloading.
@@ -91,45 +108,49 @@ The pinned Oracle Database image below runs database version `23.26.3.0.0`.
 
    The warehouse loader validates and exchanges the release fact partition before recomputing summaries. If summary processing fails after exchange, the detail is already new: investigate and rerun.
 
-9. Select and publish review candidates with one PL/SQL procedure. `candidate_publish.publish_month` locks publication, applies the review rule effective for the reporting month, and selects loans that are 60+ days delinquent this month and were not last month. The procedure checks the delivery ledger by its unique release, month, and rule version key. An already PUBLISHED delivery returns its identity number immediately. A new or FAILED delivery inserts candidates, their origination fields, and up to 13 months of history directly from the warehouse in one transaction, then marks the delivery PUBLISHED and commits. Failures roll back business writes and record FAILED separately. Choose a month represented in the fact table.
+9. Exchange the review database's initial reference data, then publish candidates for a reporting month present in the warehouse. The procedure `candidate_publish.publish_month` applies the rule effective for that month, selects new 60+ day delinquency entries, and records a delivery keyed by release, reporting month, and rule version. The review database imports the candidates and their evidence in one transaction. For R47 and June 2009, the four sample years produce 466 candidates.
 
-    ```bash
-    MONTH=2009-06-01
-    scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
-    ORACLE_USER=loan_oltp scripts/run_sql.sh source/oltp/run_candidate_publish.sql "release_id=$RELEASE" "reporting_month=${MONTH//-/}"
-    ```
+   ```bash
+   exchange_batch() {
+     local flow="$1" batch
+     shift
+     batch=$(.venv/bin/python scripts/export_exchange.py "$flow" "$@") || return
+     .venv/bin/python scripts/transfer_exchange.py "$flow" "$batch" &&
+       .venv/bin/python scripts/import_exchange.py "$flow" "$batch"
+   }
 
-    Warehouse and review accounts use dedicated tablespaces capped at 8 GiB and 1 GiB, respectively. Database monitoring owns capacity alerts; this project does not implement them.
+   exchange_batch cdc
+   exchange_batch candidate "$RELEASE" 2009-06-01
+   ```
 
-    With the four sample years of R47 and June 2009, 466 candidates are published (from the 2006 and 2007 vintages; the later two had not yet been originated).
+   The warehouse and review tablespaces have limits of 8 GiB and 1 GiB, respectively. See [the file interface](oltp_design.md#7-file-exchange-with-the-warehouse) for the data and control files.
 
-10. Run the review application, then capture its changes into the warehouse. `10_set_demo_passwords.sh` writes random passwords for `analyst_demo` and `manager_demo` to `app/demo-users.local.txt` (not in git). Open `http://localhost:8081`, sign in as the manager, open a case from Review Candidates, assign it to the analyst, sign in as the analyst to add a note, then close or escalate it as the manager. The monthly report is recomputed from the warehouse, so run the extraction after working in the application, then reconcile the warehouse with OLTP.
+10. Run the review application. `10_set_demo_passwords.sh` writes the local demo credentials to `app/demo-users.local.txt`. At `http://localhost:8081`, open a case, assign it as the manager, add a note as the analyst, and record a decision as the manager. After the review, export the changes to the warehouse and return the recomputed report to the review database. Run the exchange commands in the shell where you defined `exchange_batch`.
 
     ```bash
     scripts/10_set_demo_passwords.sh
     scripts/11_run_app.sh
-    # in another terminal, after using the application:
-    scripts/run_sql.sh source/dim/run_load_dim_review_rule.sql
-    scripts/run_sql.sh source/dwd/run_cdc_review.sql
-    scripts/run_sql.sh checks/dq_review_cdc.sql
     ```
 
-    `run_cdc_review.sql` reads cases and status changes modified since the last watermark minus a 10-minute overlap window, merges them into `dwd_review_case` and `dwd_review_case_event`, updates the SCD2 user dimension, recomputes `ads_review_case_monthly`, and records the run in one transaction. `dq_review_cdc.sql` fails if case counts, status-change counts, current statuses, or the report total differ between OLTP and the warehouse.
+    ```bash
+    exchange_batch cdc
+    scripts/run_sql.sh checks/dq_review_cdc.sql
+    exchange_batch monthly
+    ```
+
+    The business database reads changes through its export-start timestamp, with a 10-minute overlap before the previous cutoff. The warehouse merges the incoming records, updates the case and user data, and recomputes the monthly review report. The website reads the published report and data cutoff in the review database.
 
 ## End-to-end test
 
-`scripts/run_end_to_end.sh` runs steps 1–10 on an empty database in one go and stops at the first failure: it deploys every object, loads the sample years, builds every layer, publishes candidates for one month and proves a second run changes nothing, starts the web application and walks one case through open, assign, note, escalate, and close over HTTP as the two demo users, captures the review changes into the warehouse, reconciles them with OLTP, checks the monthly review report. It commits data, so it runs only against the `E2E` database target: a separate container on port 1524 with its own data volume.
+`scripts/run_end_to_end.sh` deploys the warehouse and review schemas, loads the four source years, exchanges candidates, walks one case through the application over HTTP, and verifies the delivered report on the website. Use empty project schemas in the two containers from step 1. Save the credentials from steps 3 and 7 for their respective targets first. The application uses port 8091 during this test.
 
 ```bash
-docker volume create oracle-e2e-data
-docker run -d --name oracle-e2e -p 127.0.0.1:1524:1521 -e ENABLE_ARCHIVELOG=false -e ENABLE_FORCE_LOGGING=false -v oracle-e2e-data:/opt/oracle/oradata container-registry.oracle.com/database/free:23.26.3.0@sha256:f988b0c04c4c386cd306a2a914c0d7a9702d83acc31b064a28ad8eb6278a8fba
-export LOAN_DW_TARGET=E2E
-for user in loan_dw loan_oltp loan_app loan_test loan_bi; do .venv/bin/python python/password_store.py set $user; done
-scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015 > logs/e2e.log 2>&1
+mkdir -p logs
+LOAN_DW_TARGET=E2E scripts/run_end_to_end.sh R47 2009-06-01 2006 2007 2010 2015 > logs/e2e.log 2>&1
 tail -n 30 logs/e2e.log
 ```
 
-The run ends with “End-to-end test passed” and takes about 20 minutes on a laptop. The warehouse tablespace can grow to 8 GiB and the review tablespace to 1 GiB, in addition to database system files and source-file disk space. In `FREEPDB1`, undo data files use `AUTOEXTEND ON NEXT 64M MAXSIZE 2G`, with default `UNDO_RETENTION`; record allocated file size and occupied segment space separately before and after acceptance.
+The successful run ends with “End-to-end test passed.” The load time depends on disk throughput and the resources available to Oracle.
 
 ## Dashboards
 
@@ -169,7 +190,7 @@ Web application tests (security requirements, full workflow from candidate to mo
 scripts/11_run_app.sh test
 ```
 
-**utPLSQL installation before deploying suites.** The five suites below use [utPLSQL v.3.2.3](https://github.com/utPLSQL/utPLSQL/releases/tag/v.3.2.3) (runtime version `v.3.2.3.4508`). Install the framework once in `FREEPDB1` on a new end-to-end database before running `scripts/run_tests.sh`. Download the official Release attachments outside the repository and verify their SHA-256 before extracting:
+**utPLSQL installation before deploying suites.** The three warehouse suites below use [utPLSQL v.3.2.3](https://github.com/utPLSQL/utPLSQL/releases/tag/v.3.2.3) (runtime version `v.3.2.3.4508`). Install the framework once in `FREEPDB1` on a new end-to-end database before running `scripts/run_tests.sh`. Download the official Release attachments outside the repository and verify their SHA-256 before extracting:
 
 ```bash
 mkdir -p ../data/tools
@@ -196,30 +217,24 @@ SQL
 unset ut3_password
 ```
 
-The installer runs from the writable `/tmp` directory because its helper scripts create temporary SQL files. Public grants survive deletion and recreation of the five project accounts; rebuilding those accounts requires no utPLSQL grant restoration. `scripts/7_create_test_user.sh` grants `create procedure` to `loan_test` so the test account can compile its own suites. Deploy each suite before running it:
+The installer runs from the writable `/tmp` directory. Run the warehouse suites as `loan_dw` in `oracle-e2e`:
 
 ```bash
-ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_review_workflow.sql
-ORACLE_USER=loan_oltp scripts/run_sql.sh test/run_utplsql.sql suite_name=test_review_workflow
-ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_case_status_trigger.sql
-ORACLE_USER=loan_oltp scripts/run_sql.sh test/run_utplsql.sql suite_name=test_case_status_trigger
-ORACLE_USER=loan_test scripts/run_sql.sh test/test_dim_review_rule.sql
-ORACLE_USER=loan_test scripts/run_sql.sh test/run_utplsql.sql suite_name=test_dim_review_rule
-scripts/run_sql.sh test/test_dim_review_user.sql
-scripts/run_sql.sh test/run_utplsql.sql suite_name=test_dim_review_user
-ORACLE_USER=loan_test scripts/run_sql.sh test/test_review_cdc.sql
-ORACLE_USER=loan_test scripts/run_sql.sh test/run_utplsql.sql suite_name=test_review_cdc
-ORACLE_USER=loan_test scripts/run_sql.sh test/test_ads_review_case_monthly.sql
-ORACLE_USER=loan_test scripts/run_sql.sh test/run_utplsql.sql suite_name=test_ads_review_case_monthly
+export LOAN_DW_TARGET=E2E
+for suite in test_review_workflow test_dim_review_rule test_dim_review_user; do
+  scripts/run_sql.sh "test/$suite.sql"
+  scripts/run_sql.sh test/run_utplsql.sql "suite_name=$suite"
+done
 ```
 
-These SQL checks need no framework:
+The status trigger check runs as `loan_oltp` in `oracle-oltp`; the remaining SQL checks run in the warehouse as `loan_dw`.
 
 ```bash
-ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_oltp_dw_privileges.sql
-scripts/run_sql.sh test/test_dw_oltp_write_privileges.sql
+LOAN_DW_TARGET=E2E_OLTP ORACLE_USER=loan_oltp scripts/run_sql.sh test/test_case_status_trigger.sql
+scripts/run_sql.sh test/test_review_cdc.sql
+scripts/run_sql.sh test/test_ads_review_case_monthly.sql
 scripts/run_sql.sh test/test_review_reopen_duration.sql
-ORACLE_USER=loan_test scripts/run_sql.sh test/test_review_dq011_bypass.sql
+scripts/run_sql.sh test/test_review_dq011_bypass.sql
 ```
 
-`test_review_cdc.sql` proves the late-commit case: with no overlap window a change committed after its timestamp was passed is missed, and with the 10-minute window it is caught. `check_app_privileges.py` creates its own candidate, runs `test_app_user_privileges.sql` logged in as the web account, and cleans up; the SQL test proves it cannot drop or create tables, delete cases, change other columns, or read the staging tables, underlying aggregate tables, or quality results.
+The exchange tests cover file validation, batch ordering, duplicate delivery, and CDC overlap. The privilege tests connect to each database with the account being checked.
