@@ -15,7 +15,7 @@ Freddie Mac archives
       → monthly review report files → Review Oracle database → Spring Boot
 ```
 
-Each Oracle database runs in its own container. External tables load source files into the warehouse staging layer, and PL/SQL builds the dimensions, monthly facts, loan-level aggregates, and report aggregates. A PL/SQL procedure selects loans that newly reached 60+ days delinquent and prepares their evidence. The warehouse exports candidates and evidence to the review database, which imports the batch in one transaction. The review application connects only to the review database. The review database sends case changes back to the warehouse, which builds the monthly report and sends it to the review database for the website. Each exchange uses data files and one control file. Tableau connects directly to seven warehouse analysis tables through the read-only `loan_bi` account. The run log records the pipeline name, arguments, outcome, and start and finish times.
+Each Oracle database runs in its own container. External tables load source files into the warehouse staging layer, and PL/SQL builds the dimensions, monthly facts, loan-level aggregates, and report aggregates. A PL/SQL procedure selects loans that newly reached 60+ days delinquent and prepares their evidence. The warehouse exports candidates and evidence to the review database, which imports the batch in one transaction. The review application connects only to the review database. The review database sends case changes back to the warehouse, which builds the monthly report and sends it to the review database for the website. Each exchange uses data files and one control file. Tableau connects directly to seven warehouse analysis tables as `loan_bi` using the `dw_report_read` role. The run log records the pipeline name, arguments, outcome, and start and finish times.
 
 ## Components
 
@@ -29,7 +29,7 @@ Each Oracle database runs in its own container. External tables load source file
 | Review candidates | The warehouse procedure applies the effective rule and records the delivery by release, month, and rule version. The review database imports each candidate with immutable evidence and up to 13 months of history. | Done |
 | Change data capture | The review database exports timestamped changes with an overlap for late commits. The warehouse merges the incoming rows, maintains user SCD2 history, and returns the monthly report as a file batch. | Done |
 | End-to-end test | One script deploys both databases, loads the four sample years, exchanges candidates, reviews a case over HTTP, and verifies the monthly report on the website. | Done |
-| Dashboards | Four Tableau dashboards with eight charts, connected directly to Oracle analysis tables through the read-only loan_bi account. | Done |
+| Dashboards | Four Tableau dashboards with eight charts, connected directly to Oracle analysis tables as `loan_bi` through `dw_report_read`. | Done |
 
 ## Analyses
 
@@ -46,7 +46,7 @@ Each analysis is also split by nine loan attributes such as credit score and loa
 
 - **Quality gate before loading.** Recorded HARD failures stop loading; invalid loan references or months can be quarantined, and warnings remain visible. A source reload invalidates the previous quality gate.
 
-- **Least privilege.** The web application logs in as its own account, which reads the review tables and the report and cutoff views, inserts review records, and updates only two case columns and its own password columns. It cannot delete rows, read the staging tables or the underlying aggregate tables, or create objects; a SQL test proves this by logging in as that account.
+- **Least privilege.** The web application logs in as `loan_app` and uses its default `review_app_rw` role to read the review tables, monthly report view, and data cutoff view. The role allows inserts only into `risk_review_case`, `case_assignment`, `case_annotation`, and `review_decision`. The role allows updates only to `current_status` and `updated_by_user_id` on `risk_review_case` and to the four `app_user` columns for self-service password changes and login lockout. The account cannot delete rows or create objects, and a SQL test logs in as `loan_app` and proves this.
 - **Safe web input.** All SQL uses bound parameters, all page output is escaped, a Content Security Policy blocks inline scripts, every form carries a CSRF token, and critical decisions need an explicit confirmation checked on the server. Passwords are stored as BCrypt hashes, and five wrong attempts lock an account for 15 minutes.
 - **No lost updates.** Two managers deciding from the same page state cannot both succeed: the service locks the case and compares the state the page showed with the current state before writing.
 - **Change capture that does not miss late commits.** The watermark is the time a run started, and each run re-reads an overlap window; writes are merges, so re-read rows never duplicate. A test proves a late-committed change is missed with no overlap and caught with it.

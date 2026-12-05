@@ -45,6 +45,7 @@ begin
    else
       execute immediate 'alter user $oltp_user identified by "$pw"';
    end if;
+   -- Schema owners receive their privileges directly because roles are disabled in definer-rights PL/SQL.
    execute immediate 'grant create session, create table, create sequence, create procedure, create trigger, create view to $oltp_user';
    execute immediate 'alter user $oltp_user default tablespace LOAN_OLTP_DATA';
    execute immediate 'alter user $oltp_user quota unlimited on LOAN_OLTP_DATA';

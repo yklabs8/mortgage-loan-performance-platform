@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
 # Name: 8_create_app_user.sh
-# Purpose: create a least-privilege database account loan_app for the review web application (the application uses its own account with only the privileges it needs):
-#          1. Take the password from the user's private file; if missing, save one first with password_store.py set
-#          2. Create the user as database administrator with only create session (it can log in but cannot create any table)
-#          3. The warehouse and OLTP owners each grant the selects the application needs, plus inserts on the Java business tables and updates on two case columns
+# Purpose: provision loan_app in the business database with direct CREATE SESSION and the default role review_app_rw.
 # Usage: scripts/8_create_app_user.sh
-# Requires: database started (0_start_db.sh); OLTP, warehouse, and report views exist
-# Called by: run once on migration or fresh install; afterwards scripts/11_run_app.sh starts the application with this account
-# Note: the administrator is the container's internal OS identity (no SYSTEM password needed); the password reaches the database through stdin, never on the command line
+# Requires: oracle-oltp is running, loan_oltp owns the review objects, and the loan_app password is in the private store.
+# Called by: scripts/create_business_schema.sh after the review objects are deployed.
 set -euo pipefail  # stop immediately if any step fails
 
 cd "$(dirname "$0")/.."
+export LOAN_DW_TARGET=E2E_OLTP
 container=$("$(dirname "$0")/../.venv/bin/python" "$(dirname "$0")/../python/database_target.py" container)  # container name
 app_user="loan_app"
+role="review_app_rw"
 
 pw=$(.venv/bin/python python/password_store.py "$app_user")
 if [[ ! "$pw" =~ ^[A-Za-z0-9_#@!%+.,:-]{12,30}$ ]]; then
@@ -27,6 +25,11 @@ alter session set container = FREEPDB1;
 declare
    l_count pls_integer;
 begin
+   select count(*) into l_count from dba_roles where role = upper('$role');
+   if l_count = 0 then
+      execute immediate 'create role $role';
+   end if;
+
    select count(*) into l_count from dba_users where username = upper('$app_user');
    if l_count = 0 then
       execute immediate 'create user $app_user identified by "$pw"';
@@ -38,5 +41,13 @@ end;
 /
 exit
 SQL
-ORACLE_USER=loan_oltp scripts/run_sql.sh source/ops/grant_oltp_to_app.sql
-echo "User $app_user is created and granted; scripts/11_run_app.sh starts the application with it"
+export ORACLE_USER=loan_oltp
+scripts/run_sql.sh source/ops/grant_oltp_to_app.sql
+docker exec -i "$container" sqlplus -s / as sysdba <<SQL
+whenever sqlerror exit sql.sqlcode
+alter session set container = FREEPDB1;
+grant $role to $app_user;
+alter user $app_user default role $role;
+exit
+SQL
+echo "User $app_user has default role $role"

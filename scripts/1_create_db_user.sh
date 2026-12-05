@@ -36,6 +36,7 @@ end;
 /
 create user $user identified by "$pw1" default tablespace LOAN_DW_DATA quota unlimited on LOAN_DW_DATA;
 alter user $user quota 0 on USERS;
+-- Schema owners receive their privileges directly because roles are disabled in definer-rights PL/SQL.
 grant create session, create table, create view, create procedure, create sequence, create trigger to $user;
 exit
 SQL

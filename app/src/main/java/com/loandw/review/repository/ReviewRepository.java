@@ -75,7 +75,10 @@ public class ReviewRepository {
                               String toCode, String text) {
     }
 
-    /** One row of the monthly review report (warehouse report view rpt_review_case_monthly); average days to close is empty when nothing is closed. */
+    /**
+     * One row from the business database view rpt_review_case_monthly.
+     * The warehouse delivers the report as files. Average days to close is empty when nothing is closed.
+     */
     public record ReportRow(LocalDate openedMonth, String dataSource, String ruleCode, String currentStatus,
                             String statusName, long caseCount, long escalatedCount, long reopenedCount,
                             long closedCount,

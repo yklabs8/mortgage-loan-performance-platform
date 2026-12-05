@@ -47,12 +47,22 @@ class BiPrivilegesTest(unittest.TestCase):
                 self.assertIn(denied.exception.args[0].code, (942, 1031))
             cur.execute("select privilege from user_sys_privs")
             self.assertEqual({row[0] for row in cur}, {"CREATE SESSION"})
-            cur.execute("select granted_role from user_role_privs")
+            cur.execute("select granted_role, default_role from user_role_privs")
+            self.assertEqual(cur.fetchall(), [("DW_REPORT_READ", "YES")])
+            cur.execute("select role from session_roles")
+            self.assertEqual(cur.fetchall(), [("DW_REPORT_READ",)])
+            cur.execute("select * from user_tab_privs_recd")
+            self.assertEqual(cur.fetchall(), [])
+            cur.execute("select * from user_col_privs_recd")
+            self.assertEqual(cur.fetchall(), [])
+            cur.execute("select * from role_sys_privs")
             self.assertEqual(cur.fetchall(), [])
             cur.execute(
-                "select owner,table_name,privilege from user_tab_privs_recd where owner='LOAN_DW'"
+                "select owner, table_name, column_name, privilege from role_tab_privs"
+                " where role = 'DW_REPORT_READ'"
             )
             self.assertEqual(
-                set(cur.fetchall()), {("LOAN_DW", table, "SELECT") for table in TABLES}
+                set(cur.fetchall()),
+                {("LOAN_DW", table, None, "SELECT") for table in TABLES},
             )
             conn.rollback()

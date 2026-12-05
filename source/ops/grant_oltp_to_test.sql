@@ -4,6 +4,7 @@
 -- Requires: loan_oltp objects and loan_test exist
 -- Called by: test setup of the end-to-end test schema
 
+-- Test packages need direct grants because roles are disabled in definer-rights PL/SQL.
 grant execute on dlq_status to loan_test;
 grant select on app_user to loan_test;
 grant select on app_role to loan_test;

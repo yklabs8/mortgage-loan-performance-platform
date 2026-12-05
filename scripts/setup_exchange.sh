@@ -14,6 +14,7 @@ whenever sqlerror exit sql.sqlcode
 alter session set container = FREEPDB1;
 create or replace directory exchange_inbound as '/opt/oracle/exchange/inbound';
 create or replace directory exchange_outbound as '/opt/oracle/exchange/outbound';
+-- Exchange procedures need direct directory grants because roles are disabled in definer-rights PL/SQL.
 grant read on directory exchange_inbound to $owner;
 grant write on directory exchange_outbound to $owner;
 exit

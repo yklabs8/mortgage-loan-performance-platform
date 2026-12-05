@@ -18,6 +18,7 @@ docker exec "$container" mkdir -p /opt/oracle/ext_data
   echo "whenever sqlerror exit sql.sqlcode"
   echo "alter session set container = FREEPDB1;"
   echo "create or replace directory ods_ext_dir as '/opt/oracle/ext_data';"
+  # Warehouse PL/SQL needs direct directory grants because roles are disabled in definer-rights PL/SQL.
   echo "grant read, write on directory ods_ext_dir to $db_user;"
   echo "exit"
 } | docker exec -i "$container" sqlplus -s / as sysdba

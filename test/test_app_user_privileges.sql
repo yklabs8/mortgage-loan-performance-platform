@@ -1,12 +1,8 @@
 -- Name: test_app_user_privileges.sql
--- Purpose: log in as the web account loan_app and prove it has least privilege (the application account cannot drop tables or see what it should not):
---          Allowed: read the monthly report view, the case tables, and the candidate interface; insert business records directly and update two named case columns
---          Not allowed: DROP ANY TABLE / CREATE TABLE system privileges, deleting case rows, changing other case columns or user passwords (ORA-41900 missing DELETE / UPDATE privilege),
---                       reading ODS, underlying ADS, or quality tables (ORA-00942: to it these tables "do not exist"), creating its own tables (ORA-01031)
---          Allowed writes are verified with temporary fixtures, and everything is rolled back at the end
--- Usage: ORACLE_USER=loan_app scripts/run_sql.sh test/test_app_user_privileges.sql owner=loan_dw
--- Requires: scripts/8_create_app_user.sh has run (loan_app created and granted; password read from the private file outside the repository)
--- Called by: scripts/8_create_app_user.sh
+-- Purpose: verify that loan_app uses its default role review_app_rw for review objects and roll back the test writes.
+-- Usage: LOAN_DW_TARGET=E2E_OLTP ORACLE_USER=loan_app scripts/run_sql.sh test/test_app_user_privileges.sql owner=loan_oltp candidate_id=<id>
+-- Requires: scripts/8_create_app_user.sh has run and a dedicated test candidate exists.
+-- Called by: python/check_app_privileges.py
 
 -- Unqualified table names resolve in the platform user's schema (same as the web connection settings, see application.yml)
 alter session set current_schema = &owner;
@@ -41,6 +37,17 @@ declare
 
 begin
    check_true(user = 'LOAN_APP', 'Logged in as LOAN_APP (' || user || ')');
+
+   select count(*) into l_count from user_role_privs
+   where granted_role = 'REVIEW_APP_RW' and default_role = 'YES';
+   check_true(l_count = 1, 'REVIEW_APP_RW is a default role');
+   select count(*) into l_count from session_roles
+   where role = 'REVIEW_APP_RW';
+   check_true(l_count = 1, 'REVIEW_APP_RW is enabled at login');
+   select count(*) into l_count from user_tab_privs_recd;
+   check_true(l_count = 0, 'No direct object grants');
+   select count(*) into l_count from user_col_privs_recd;
+   check_true(l_count = 0, 'No direct column grants');
 
    -- Allowed
    select count(*)
@@ -101,7 +108,9 @@ begin
       l_state = 'ASSIGNED', 'Can update case status and the acting user'
    );
    check_true(
-      try_sql('update risk_review_case set candidate_id = candidate_id')
+      try_sql(
+         'update risk_review_case set candidate_id = candidate_id where 1=0'
+      )
       in (-41900, -1031)
       , 'Cannot update candidate_id'
    );
@@ -133,16 +142,25 @@ begin
    -- Insert/update/delete on readable but not writable tables: from Oracle 23ai the more specific ORA-41900 (missing DELETE / UPDATE privilege) is raised,
    -- earlier versions raise ORA-01031; both count as "blocked"
    check_true(
-      try_sql('delete from risk_review_case') in (-41900, -1031)
+      try_sql('delete from risk_review_case where 1=0') in (-41900, -1031)
       , 'Cannot delete case rows directly (ORA-41900)'
    );
-   -- Password hash and lockout columns can change (self-service password change); user name and active status cannot
+   update app_user
+   set
+      password_hash = password_hash, failed_login_count = failed_login_count
+      , locked_until = locked_until, password_changed_at = password_changed_at
+   where 1 = 0;
+   check_true(true, 'Can update the four password and lockout columns');
    check_true(
-      try_sql('update app_user set is_active = is_active') in (-41900, -1031)
+      try_sql('update app_user set is_active = is_active where 1=0') in (
+         -41900, -1031
+      )
       , 'Cannot change a user''s active status (ORA-41900)'
    );
    check_true(
-      try_sql('update app_user set username = username') in (-41900, -1031)
+      try_sql('update app_user set username = username where 1=0') in (
+         -41900, -1031
+      )
       , 'Cannot change a user name (ORA-41900)'
    );
    check_true(
@@ -160,8 +178,8 @@ begin
    select count(*)
    into l_count
    from session_privs
-   where privilege = 'CREATE TABLE';
-   check_true(l_count = 0, 'No CREATE TABLE, so it cannot create tables');
+   where privilege in ('CREATE TABLE', 'CREATE ANY TABLE');
+   check_true(l_count = 0, 'No CREATE TABLE or CREATE ANY TABLE');
 
    rollback;
    if l_failed > 0 then

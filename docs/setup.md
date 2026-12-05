@@ -86,7 +86,7 @@ Both containers use the same local Oracle Database Free image (version `23.26.3.
 
    The shell script copies each file into the Oracle container and removes that copy on exit. Oracle validates the file's column and row counts, loads the exchange stage, and exchanges the file partition only when the stage contains that file alone.
 
-7. Deploy the warehouse tables and Tableau read access in `oracle-e2e`. Deploy the review tables and accounts in `oracle-oltp`. Save the three review passwords under target `E2E_OLTP` before deployment. The business test account `loan_test` is used by the web tests. The Spring Boot application uses `loan_app` for normal use. Run each deployment once per fresh schema.
+7. Deploy the warehouse tables and Tableau read access in `oracle-e2e`. Deploy the review tables and accounts in `oracle-oltp`. Save the three review passwords under target `E2E_OLTP` before deployment. The Spring Boot application logs in as `loan_app` and uses the default `review_app_rw` role for access to review objects. The web tests use `loan_test`. Run each deployment once per fresh schema.
 
    ```bash
    scripts/5_create_schema.sh
@@ -95,6 +95,8 @@ Both containers use the same local Oracle Database Free image (version `23.26.3.
    done
    scripts/create_business_schema.sh
    ```
+
+   Both client accounts receive `CREATE SESSION` directly. The schema owners and `loan_test` retain their direct grants because roles are disabled in definer-rights PL/SQL.
 
 8. Check the loaded staging release, then load the warehouse. HARD failures stop processing. Invalid loan references and invalid months may be excluded only after full row-level quarantine has been recorded. A later successful source reload invalidates the prior gate, so rerun `dq_ods.sql` after reloading.
 
@@ -154,7 +156,7 @@ The successful run ends with “End-to-end test passed.” The load time depends
 
 ## Dashboards
 
-The Tableau workbook `dashboards/loan_risk_dashboards.twb` has four dashboards: roll rates, vintage delinquency, modification outcomes, and cure and final outcome. Tableau connects directly to the seven `loan_dw.ADS_*` analysis tables using the read-only `loan_bi` account. `scripts/5_create_schema.sh` creates that account through `scripts/12_create_bi_user.sh` and grants only the seven table reads in `source/ops/grant_dw_to_bi.sql`.
+The Tableau workbook `dashboards/loan_risk_dashboards.twb` has four dashboards: roll rates, vintage delinquency, modification outcomes, and cure and final outcome. Tableau connects directly to the seven `loan_dw.ADS_*` analysis tables as `loan_bi`. `scripts/5_create_schema.sh` calls `scripts/12_create_bi_user.sh` to make `dw_report_read` the account’s default role. The warehouse owner grants that role `SELECT` on the seven tables listed in `source/ops/grant_dw_to_bi.sql`.
 
 Save the `loan_bi` password with `python/password_store.py set loan_bi` before deploying the schema. Open the workbook in Tableau Desktop and enter that password when prompted. The workbook stores the server `127.0.0.1`, port `1524`, service `FREEPDB1`, and username `loan_bi`; it stores no password. The Oracle JDBC driver must be available to Tableau. In the data source, select schema `LOAN_DW`; Oracle column names are uppercase, and the workbook calculations use those names.
 
