@@ -23,7 +23,7 @@ create table pub_review_candidate (
 );
 
 -- noqa: disable=LT05
-comment on table pub_review_candidate is 'OLTP: review candidates selected from the warehouse (dwd_loan_monthly_perf) by rule. One row per rule version, loan (agency + loan number), and month. Loans are recorded by business key, not by the warehouse surrogate key (which changes on reload). When a new release corrects data, old candidates are kept and not regenerated: they record the evidence the analyst saw at the time (docs/oltp_design.md section 3)';
+comment on table pub_review_candidate is 'Warehouse publication candidates selected from dwd_loan_monthly_perf by review rule. One row per rule version, loan (agency + loan number), and month. Loans are recorded by business key, not by the warehouse surrogate key (which changes on reload). When a new release corrects data, old candidates are kept and not regenerated: they record the evidence the analyst saw at the time (docs/oltp_design.md section 3)';
 comment on column pub_review_candidate.candidate_id is 'Candidate ID';
 comment on column pub_review_candidate.rule_version_id is 'Rule version that selected it';
 comment on column pub_review_candidate.data_source is 'Agency: FRE = Freddie Mac; loan numbers are assigned per agency, so agency and loan number together identify a loan';

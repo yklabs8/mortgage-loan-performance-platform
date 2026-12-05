@@ -109,6 +109,75 @@ class ExchangeTest(unittest.TestCase):
         self.assertEqual(imported[1], before[1])
         import_batch("monthly", batch)
         self.assertEqual(self.snapshot(BUSINESS, queries), imported)
+        self.assert_candidate_uses_business_creation_time()
+
+    def assert_candidate_uses_business_creation_time(self):
+        # A warehouse row can arrive well after the CDC overlap window.
+        with (
+            connect(BUSINESS) as conn,
+            conn.cursor() as cur,
+            TemporaryDirectory() as folder,
+        ):
+            cur.execute("select min(rule_version_id) from review_rule_version")
+            rule = cur.fetchone()[0]
+            cur.execute(
+                "select max(batch_id) + 1 from exchange_import_batch where flow='candidate'"
+            )
+            batch = cur.fetchone()[0]
+            candidate = {
+                "CANDIDATE_ID": 900001,
+                "RULE_VERSION_ID": rule,
+                "DATA_SOURCE": "FRE",
+                "LOAN_IDENTIFIER": "TESTCDCSTAMP",
+                "REPORTING_MONTH": "2009-06-01",
+                "DELINQUENCY_STATUS": "02",
+                "SOURCE_RELEASE_ID": "R47",
+                "CREATED_AT": "2000-01-01T00:00:00",
+                "CANDIDATE_SOURCE": "DW",
+            }
+            files = {
+                "delivery": "",
+                "candidate": json.dumps(candidate) + "\n",
+                "evidence": "",
+                "evidence_month": "",
+            }
+            receiver = container(BUSINESS)
+            uploaded = []
+            try:
+                for label, content in files.items():
+                    name = f"candidate-{batch}-{label}.jsonl"
+                    local = Path(folder) / name
+                    local.write_text(content)
+                    path = f"{EXCHANGE}/inbound/{name}"
+                    subprocess.run(
+                        ["docker", "cp", str(local), f"{receiver}:{path}"], check=True
+                    )
+                    uploaded.append(path)
+                cur.execute("select cast(systimestamp as timestamp(6)) from dual")
+                import_started = cur.fetchone()[0]
+                cutoff = cur.var(oracledb.DB_TYPE_TIMESTAMP)
+                cutoff.setvalue(0, import_started)
+                cur.callproc(
+                    "business_exchange.import_candidates",
+                    [
+                        batch,
+                        cutoff,
+                        json.dumps(
+                            {key: int(bool(value)) for key, value in files.items()}
+                        ),
+                    ],
+                )
+                cur.execute(
+                    "select created_at from review_candidate where loan_identifier=:identifier",
+                    identifier=candidate["LOAN_IDENTIFIER"],
+                )
+                self.assertGreaterEqual(cur.fetchone()[0], import_started)
+            finally:
+                conn.rollback()
+                if uploaded:
+                    subprocess.run(
+                        ["docker", "exec", receiver, "rm", "--", *uploaded], check=True
+                    )
 
     def test_cdc_overlap_rows_are_merged(self):
         queries = (

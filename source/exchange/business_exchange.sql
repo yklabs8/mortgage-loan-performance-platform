@@ -106,10 +106,10 @@ create or replace package body business_exchange is
          when matched then update set t.candidate_source=s.candidate_source
          when not matched then insert (
             rule_version_id, data_source, loan_identifier, reporting_month,
-            delinquency_status, source_release_id, created_at, candidate_source
+            delinquency_status, source_release_id, candidate_source
          ) values (
             s.rule_version_id,s.data_source,s.loan_identifier,s.reporting_month,
-            s.delinquency_status,s.source_release_id,s.created_at,s.candidate_source
+            s.delinquency_status,s.source_release_id,s.candidate_source
          )]';
 
       -- The two databases allocate their own identities. Match by candidate and delivery keys.

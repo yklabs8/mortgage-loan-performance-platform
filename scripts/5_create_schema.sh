@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Deploy the data warehouse schema on a fresh E2E database after creating ODS.
+# Name: 5_create_schema.sh
+# Purpose: deploy the warehouse dimensions, facts, reports, file exchange, and Tableau read access
+# Usage: scripts/5_create_schema.sh
+# Requires: oracle-e2e started, the loan_dw account and ODS deployed, and the loan_bi password saved
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 export LOAN_DW_TARGET=E2E ORACLE_USER=loan_dw
-scripts/7_create_test_user.sh
 scripts/setup_exchange.sh
 scripts/run_sql.sh source/exchange/cdc_replicas.sql
 scripts/run_sql.sh source/exchange/publication_candidates.sql
@@ -74,7 +76,6 @@ for step in "${steps[@]}"; do
   echo "== $step"
   scripts/run_sql.sh "$step" >/dev/null
 done
-scripts/run_sql.sh source/ops/grant_dw_to_test.sql
 scripts/12_create_bi_user.sh
 scripts/run_sql.sh checks/check_invalid_objects.sql
 echo "Warehouse schema created"
