@@ -118,5 +118,5 @@ comment on column dim_loan.origination_quarter is 'Origination quarter from n in
 comment on column dim_loan.release_id is 'Source data release, e.g. R47';
 comment on column dim_loan.data_source is 'Source agency: FRE = Freddie Mac; column added by the warehouse';
 comment on column dim_loan.loan_key is 'Surrogate loan key within a release; MERGE retains an existing key on reload. Facts reference this key. External applications should retain business keys.';
-comment on column dim_loan.comparable_flag is 'Comparability eligibility: Y/N. Excludes nonstandard source populations using the four Freddie rules in metric definitions section 8.';
+comment on column dim_loan.comparable_flag is 'Comparability eligibility: Y/N. Excludes nonstandard source populations using the four Freddie rules in metric definitions section 7.';
 -- noqa: enable=LT05

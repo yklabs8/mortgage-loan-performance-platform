@@ -95,11 +95,11 @@ Redefault means a 60+ observation in months 1–12 after modification, excluding
 
 `ads_modification_outcome` groups by origination year, first modification year, and prior 60+ status. It records modified/observable/redefault/current/prepaid counts. Redefault and current rates divide by observable loans and are NULL for a zero denominator. Window choices and grouping are internal analysis definitions.
 
-## 8. Analytical scope
+## 7. Analytical scope
 
 The source dataset represents its disclosed eligible mortgage population, not all mortgages or all borrowers. Results must be interpreted within that scope. The retained `comparable_flag` identifies a narrower population and does not automatically filter all analytical outputs. For Freddie records it excludes HARP, known original LTV above 97, prepayment penalties, and original terms below 60 or at least 420 months. This flag is separate from the FICO/LTV bands and is not an official risk rating.
 
-## 9. Loan-attribute segments
+## 8. Loan-attribute segments
 
 Use each release's own origination attributes, including corrections in that release. Band boundaries are internal analysis definitions, not official credit-risk grades. Virtual dimension columns compute bands from raw values.
 
@@ -114,7 +114,7 @@ For every segment type, group count totals must equal the corresponding unsegmen
 
 Final outcome uses the last exit code through the release, or ACTIVE if no exit. Each loan contributes once. This is a different grain from monthly transition events.
 
-### 9.1 Cure and relapse
+### 8.1 Cure and relapse
 
 After a 60+ observation, three consecutive calendar months in `00` with no exit code form a cure at the third current month. Missing months, `01`, `XX`, 60+, and exits break the streak. A later 60+ observation is a relapse. Another cure can be counted after a new 60+ episode, but an uninterrupted current streak produces only one cure. These are internal analysis definitions; source status meanings are in User Guide p.10.
 

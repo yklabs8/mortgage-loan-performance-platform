@@ -21,7 +21,7 @@ create table ads_cure_redefault_segment (
 );
 
 -- noqa: disable=LT05
-comment on table ads_cure_redefault_segment is 'Cure requires three consecutive calendar months current after 60+. Each loan attribute is grouped separately. Metric definitions section 9.1.';
+comment on table ads_cure_redefault_segment is 'Cure requires three consecutive calendar months current after 60+. Each loan attribute is grouped separately. Metric definitions section 8.1.';
 comment on column ads_cure_redefault_segment.origination_year is 'Origination year (User Guide p.7)';
 comment on column ads_cure_redefault_segment.segment_type is 'One of nine separately grouped loan attributes';
 comment on column ads_cure_redefault_segment.segment_value is 'Attribute group value; missing values become UNKNOWN';

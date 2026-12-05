@@ -1,6 +1,6 @@
 # Loan-Review System (OLTP) Design
 
-Design and implementation of the loan-review system: 20 tables covering normalized review records, publication evidence, and operational control. Review candidates are selected from warehouse data and their review is recorded in separate OLTP tables.
+Design and implementation of the loan-review system: 18 tables covering normalized review records, publication evidence, and operational control. Review candidates are selected from warehouse data and their review is recorded in separate OLTP tables.
 
 Current stage: implemented. `source/oltp/oltp_tables.sql` creates 14 core and user-change tables with their constraints, `source/oltp/oltp_triggers.sql` maintains timestamps, enforces permitted status transitions, and writes status history, and `source/oltp/candidate_delivery.sql` adds four permanent publication tables, with one evidence record per candidate. The case operations, role checks, and login are in the Spring Boot application (`app/`); changes flow back to the warehouse through timestamp-based CDC (`source/dwd/cdc_review.sql`). Checked table DDL and the existing diagram images are in `docs/model/`; the required diagram refresh is described in the README's Data models section.
 
@@ -33,9 +33,9 @@ The design has two roles: the **Analyst** reviews cases and writes notes; the **
 
 ![OLTP entity-relationship model](img/oltp_er.png)
 
-The diagram shows all 20 tables and their columns. PK = primary key, FK = foreign key, UK = unique key, `*` = mandatory (NOT NULL). Crow's-foot notation: `|` one, `o` zero (optional), `<` many. Where a table has several foreign keys to the same table, the line is labeled with the column (for example `assignee` and `assigned_by`).
+The diagram shows all 18 tables and their columns. PK = primary key, FK = foreign key, UK = unique key, `*` = mandatory (NOT NULL). Crow's-foot notation: `|` one, `o` zero (optional), `<` many. Where a table has several foreign keys to the same table, the line is labeled with the column (for example `assignee` and `assigned_by`).
 
-## 4. Logical and relational model (20 tables)
+## 4. Logical and relational model (18 tables)
 
 All 18 permanent tables are implemented. The publication tables (`review_candidate_delivery`, `review_evidence`, `review_evidence_month`, `review_candidate_publish_lock`) are added by `source/oltp/candidate_delivery.sql`.
 

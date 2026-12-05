@@ -22,7 +22,7 @@ comment on table ads_vintage_dlq60_segment is 'Cumulative 60+ curves separately 
 comment on column ads_vintage_dlq60_segment.origination_year is 'Origination year (User Guide p.7)';
 comment on column ads_vintage_dlq60_segment.origination_quarter is 'Origination quarter (User Guide p.7)';
 comment on column ads_vintage_dlq60_segment.months_on_book is 'Months on book; metric definitions section 2';
-comment on column ads_vintage_dlq60_segment.segment_type is 'One grouping attribute; metric definitions section 9.1';
+comment on column ads_vintage_dlq60_segment.segment_type is 'One grouping attribute; metric definitions section 8';
 comment on column ads_vintage_dlq60_segment.segment_value is 'Attribute group value; missing values become UNKNOWN';
 comment on column ads_vintage_dlq60_segment.cohort_loans is 'All loans in the group and origination quarter';
 comment on column ads_vintage_dlq60_segment.eligible_loans is 'Group loans eligible to reach this MOB by the data cutoff';
